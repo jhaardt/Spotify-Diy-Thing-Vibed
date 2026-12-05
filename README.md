@@ -90,7 +90,7 @@ AliExpress is usually cheaper, Amazon delivers faster. Prices change, so compare
 
 | Amazon.de* | |
 | --- | --- |
-| [Dealikee](https://www.amazon.de/dp/B0FF4DY7MN?tag=dmxfaders-21) | pack of 2 |
+| [Dealikee](https://www.amazon.de/dp/B0FF4DY7MN?tag=dmxfaders-21) | single board |
 | [ESP32-2432S028R display](https://www.amazon.de/dp/B0FYLL3QY7?tag=dmxfaders-21) | single board |
 | [Stemedu](https://www.amazon.de/dp/B0CXHPP7DM?tag=dmxfaders-21) | single board |
 | [Fastsaw](https://www.amazon.de/dp/B0G1N16Q16?tag=dmxfaders-21) | **USB-C version** (one USB-C port, ILI9341) |
