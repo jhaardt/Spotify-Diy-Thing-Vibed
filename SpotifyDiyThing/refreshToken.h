@@ -13,7 +13,9 @@
 
 SpotifyArduino *spotify_refresh;
 
-char callbackURI[] = "https%3A%2F%2F192.168.5.177%2Fcallback%2F";
+// Built from the device's current IP when the login starts, like upstream:
+// "https://<ip>/callback/", URL-encoded. The Spotify app needs this exact URI.
+char callbackURI[64];
 
 bool haveRefreshToken = false;
 char refreshToken[400];
@@ -352,14 +354,10 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
   spotify_refresh = spotifyObj;
   clientIdRefresh = clientId;
 
-  const IPAddress expectedCallbackIP(192, 168, 5, 177);
-  const IPAddress deviceIP = WiFi.localIP();
-  if (deviceIP != expectedCallbackIP)
-  {
-    Serial.printf("Spotify callback requires 192.168.5.177, but device IP is %s\n",
-                  deviceIP.toString().c_str());
-    return false;
-  }
+  const String deviceIP = WiFi.localIP().toString();
+  snprintf(callbackURI, sizeof(callbackURI), "https%%3A%%2F%%2F%s%%2Fcallback%%2F",
+           deviceIP.c_str());
+  Serial.printf("Spotify Redirect URI: https://%s/callback/\n", deviceIP.c_str());
 
   server.on("/", handleRoot);
   server.onNotFound(handleNotFound);

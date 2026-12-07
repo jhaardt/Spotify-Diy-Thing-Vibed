@@ -115,8 +115,9 @@ Four steps, done once.
 
 1. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/login).
 2. Create an app (any name).
-3. Add this **Redirect URI**: `https://192.168.5.177/callback/`
-4. Keep the **Client ID** and **Client secret** for step 3.
+3. Keep the **Client ID** and **Client secret** for step 3.
+
+The Redirect URI depends on the address your router gives the device, so you add it in step 4. If the dashboard asks for one now, enter `http://127.0.0.1/callback/` as a placeholder.
 
 ### Step 2: Flash the firmware
 
@@ -126,7 +127,7 @@ Four steps, done once.
 2. Close anything else using the port (e.g. a serial monitor).
 3. Click **Connect**, pick the port, click **Install**. Choose *erase* if the board ran other firmware before.
 
-> **Note:** the web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key or a different IP? [Build from source](#-build-from-source).
+> **Note:** the web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key? [Build from source](#-build-from-source).
 
 ### Step 3: Enter WiFi and Spotify details
 
@@ -149,12 +150,14 @@ Save. The device restarts.
 
 ### Step 4: Log in to Spotify
 
-1. Give the device the IP **`192.168.5.177`** with a DHCP reservation in your router.
-2. On a phone or PC in the same network, open the address shown on the screen.
+1. On a phone or PC in the same network, open the address shown on the screen (e.g. `192.168.0.187`).
+2. The page shows the device's **Redirect URI**, e.g. `https://192.168.0.187/callback/`. Add exactly that to your app in the Spotify dashboard and save.
 3. Click **Spotify Auth** and allow access.
-4. Spotify redirects to `https://192.168.5.177/callback/`. Your browser warns about the certificate (it is self-signed): check you're on your home network and continue.
+4. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
 
 **Done.** The screen now shows what you're playing.
+
+The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (e.g. after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
 
 ---
 
@@ -188,8 +191,8 @@ git clone https://github.com/jhaardt/Spotify-Diy-Thing-Vibed.git
 cd Spotify-Diy-Thing-Vibed
 
 # once: self-signed certificate for the login callback (needs OpenSSL;
-# Git for Windows' OpenSSL is found automatically)
-python scripts/generate_tls_credentials.py 192.168.5.177
+# Git for Windows' OpenSSL is found automatically). Pass your device's IP.
+python scripts/generate_tls_credentials.py 192.168.0.187
 
 pio run -e cyd -t upload      # build and flash
 pio device monitor            # serial log, 115200 baud
@@ -197,15 +200,11 @@ pio device monitor            # serial log, 115200 baud
 
 > `SpotifyDiyThing/tlsCredentials.h` holds a **private key**. It is git-ignored. Don't share or commit it.
 
-### Using a different IP
+### IP address and certificate
 
-Three things must match:
+Like the original project, the device builds its Redirect URI from its own IP when the login starts (`https://<ip>/callback/`, see [refreshToken.h](SpotifyDiyThing/refreshToken.h)) and shows it on its setup page; it is also logged on serial. Any address works, as long as the same URI is in the Spotify dashboard.
 
-1. `callbackURI` and `expectedCallbackIP` in [refreshToken.h](SpotifyDiyThing/refreshToken.h)
-2. the certificate: `python scripts/generate_tls_credentials.py <your-ip>`
-3. the Redirect URI in the Spotify dashboard
-
-The device serves the setup page over HTTP (port 80) and the Spotify callback over HTTPS (port 443). If its IP doesn't match, it stops and logs the actual address.
+The device serves the setup page over HTTP (port 80) and the Spotify callback over HTTPS (port 443). The certificate's IP only affects the browser warning: if it matches the device's address, the browser only complains that the certificate is self-signed. The web build's certificate is made for `192.168.5.177`.
 
 ### Arduino IDE
 

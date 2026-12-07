@@ -65,7 +65,7 @@ Include order matters because the headers share globals (`spotify`, `client`, `r
 3. `fetchConfigFile()` from `/spotify_diy_config.json`; missing client ID/secret forces the portal.
 4. `setupWiFiManager()`: connect or run the captive portal. Saving new values writes the config and **reboots**.
 5. `spotifySetup()`: CA bundle (core 3.x) or pinned certs (core < 3), `lateInit` with client creds.
-6. If no refresh token, or GPIO0 held low on the CYD: `launchRefreshTokenFlow()` blocks until the user completes OAuth. The device **must** be at `192.168.5.177`; that IP is hard-coded in `callbackURI` and `expectedCallbackIP` in `refreshToken.h` and baked into the TLS cert. Changing it means changing both, regenerating the cert and updating the Spotify dashboard.
+6. If no refresh token, or GPIO0 held low on the CYD: `launchRefreshTokenFlow()` blocks until the user completes OAuth. As in upstream, `callbackURI` is built from `WiFi.localIP()` (`https://<ip>/callback/`), shown on the setup page and logged; the user adds that URI to the Spotify dashboard. Any IP works. The TLS cert's IP (`192.168.5.177` in CI builds) only changes the browser warning, since the cert is self-signed anyway. Once a refresh token is saved the IP no longer matters.
 7. Exchange refresh token for an access token, draw the default screen, start the polling task.
 
 ### Runtime: two threads
@@ -109,7 +109,7 @@ Requires [PlatformIO](https://platformio.org/) (CLI or VS Code extension; `pio` 
 
 ```sh
 # One-time: TLS cert for the OAuth callback (required, the build fails without it)
-python scripts/generate_tls_credentials.py 192.168.5.177
+python scripts/generate_tls_credentials.py <device-ip>   # defaults to 192.168.5.177
 
 # Build
 pio run                 # the only env: cyd
