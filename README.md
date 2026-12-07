@@ -176,7 +176,6 @@ The address only matters for this one login. The device saves the login, so it k
 +----------------------------------------+
 ```
 
-- **Edges don't count.** Touches within about 2 mm of the screen edge are ignored, so a case pressing on the border can't skip tracks.
 - **Paused?** A round play button sits on the cover.
 - **Screensaver** after 6 minutes of pause without a touch. Any tap wakes it (without pressing anything), and so does starting music on another device.
 - **Paused on your PC for a long time?** Tapping the cover still resumes it there.
