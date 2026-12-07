@@ -23,6 +23,12 @@ bool textAreaTouched = false;
 #define CONTROLS_AREA_MAX_Y 155
 #define TEXT_AREA_MIN_Y 175
 
+// Touches this close to the screen edge are ignored everywhere (taps, waking
+// the screensaver, waiting for release), so a case pressing on the bezel
+// can't trigger buttons. The 2.8" panel is 57.6 x 43.2 mm, about 5.6 px/mm,
+// so 11 px is about 2 mm.
+#define TOUCH_EDGE_MARGIN 11
+
 //SPIClass mySpi = SPIClass(HSPI);
 //
 //XPT2046_Touchscreen ts(XPT2046_CS, XPT2046_IRQ);  // Param 2 - Touch IRQ Pin - interrupt enabled polling
@@ -38,14 +44,28 @@ void touchSetup(SpotifyArduino *spotifyObj) {
   spotify_touch = spotifyObj;
 }
 
+// True only for a touch inside the usable area (outside the edge margin).
+bool readUsableTouch(CYD28_TS_Point &p) {
+  if (!ts.touched()) {
+    return false;
+  }
+  p = ts.getPointScaled();
+  return p.x >= TOUCH_EDGE_MARGIN && p.x < CYD28_DISPLAY_HOR_RES_MAX - TOUCH_EDGE_MARGIN &&
+         p.y >= TOUCH_EDGE_MARGIN && p.y < CYD28_DISPLAY_VER_RES_MAX - TOUCH_EDGE_MARGIN;
+}
+
+bool usableTouch() {
+  CYD28_TS_Point p(0, 0, 0);
+  return readUsableTouch(p);
+}
+
 bool handleTouched(int coverLeft, int coverTop, int coverWidth, int coverHeight, bool coverVisible) {
   previousTrackStatus = false;
   nextTrackStatus = false;
   albumCoverStatus = false;
   textAreaTouched = false;
-  //if (ts.tirqTouched() && ts.touched()) {
-  if (ts.touched()) {
-    CYD28_TS_Point p = ts.getPointScaled();
+  CYD28_TS_Point p(0, 0, 0);
+  if (readUsableTouch(p)) {
 
     if (p.y >= TEXT_AREA_MIN_Y) {
       textAreaTouched = true;

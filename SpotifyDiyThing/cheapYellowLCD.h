@@ -246,7 +246,7 @@ public:
     if (screensaverActive)
     {
       // Any touch wakes it; the touch itself doesn't press anything
-      if (ts.touched())
+      if (usableTouch())
       {
         wakeScreensaver();
       }
@@ -259,7 +259,7 @@ public:
 
     if (waitForTouchRelease)
     {
-      if (ts.touched())
+      if (usableTouch())
       {
         return;
       }

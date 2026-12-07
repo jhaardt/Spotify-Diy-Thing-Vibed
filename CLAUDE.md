@@ -95,7 +95,7 @@ Consistency rules that are easy to break:
 
 ### Display details
 
-- **CYD:** landscape 320x240. Touch zones (`touchScreen.h`): y ≥ 175 text area (tap scrolls long lines), 155–175 progress bar (ignored), above that album cover = play/pause, x < 120 previous, x > 200 next. The progress bar is drawn into a `TFT_eSprite` to avoid flicker. The pause icon saves the cover pixels underneath it during JPEG decode (`PauseOverlayBackup`) so removing it doesn't need a full redraw.
+- **CYD:** landscape 320x240. Touch zones (`touchScreen.h`): y ≥ 175 text area (tap scrolls long lines), 155–175 progress bar (ignored), above that album cover = play/pause, x < 120 previous, x > 200 next. Touches within `TOUCH_EDGE_MARGIN` (11 px, ~2 mm) of any edge are ignored for taps, screensaver wake and release waits (`readUsableTouch`/`usableTouch`), so a case pressing on the bezel can't trigger skips. The progress bar is drawn into a `TFT_eSprite` to avoid flicker. The pause icon saves the cover pixels underneath it during JPEG decode (`PauseOverlayBackup`) so removing it doesn't need a full redraw.
 - **Matrix:** 64x64 HUB75 via I2S DMA, album art and pause icon only; track text, progress and input methods are empty stubs.
 
 ### Security constraints
