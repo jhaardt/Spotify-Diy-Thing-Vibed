@@ -45,6 +45,70 @@
 // Spotify polls longer and coincided with spontaneous resets on hardware.
 // ----------------------------------------------------------------------------
 
+// ---- Album cover thumbnails (shared with arcadeScreensaver.h) ----
+
+struct CoverThumbTarget
+{
+  uint16_t *pixels; // size x size
+  int size;
+  int srcW, srcH; // decoded size
+};
+
+// JPEGDEC callback: scales a decoded block into the thumbnail (pUser).
+// Thumbnail pixel (u, v) takes decoded pixel (u * srcW / size, v * srcH / size).
+int coverThumbDraw(JPEGDRAW *pDraw)
+{
+  CoverThumbTarget *t = (CoverThumbTarget *)pDraw->pUser;
+  const int size = t->size;
+  int vStart = (pDraw->y * size + t->srcH - 1) / t->srcH;
+  int vEnd = min(((pDraw->y + pDraw->iHeight) * size + t->srcH - 1) / t->srcH, size);
+  int uStart = (pDraw->x * size + t->srcW - 1) / t->srcW;
+  int uEnd = min(((pDraw->x + pDraw->iWidth) * size + t->srcW - 1) / t->srcW, size);
+  for (int v = vStart; v < vEnd; v++)
+  {
+    const uint16_t *row = &pDraw->pPixels[(v * t->srcH / size - pDraw->y) * pDraw->iWidth];
+    for (int u = uStart; u < uEnd; u++)
+    {
+      t->pixels[v * size + u] = row[u * t->srcW / size - pDraw->x];
+    }
+  }
+  return 1;
+}
+
+// Decodes archived cover `slot` into a size x size thumbnail in display byte
+// order (RGB565 big endian, as sprites store it). False if it is being
+// replaced right now or can't be read.
+bool decodeCoverThumb(int slot, uint16_t *pixels, int size)
+{
+  char path[16];
+  coverArchiveSlotPath(slot, path, sizeof(path));
+  if (!coverArchiveLock(pdMS_TO_TICKS(20)))
+    return false; // being replaced right now; try another time
+
+  bool ok = false;
+  if (jpeg.open(path, myOpen, myClose, myRead, mySeek, coverThumbDraw))
+  {
+    // Most reduction that still leaves at least size pixels
+    int imageW = jpeg.getWidth();
+    int imageH = jpeg.getHeight();
+    int divisor = 8;
+    while (divisor > 1 && (imageW / divisor < size || imageH / divisor < size))
+      divisor /= 2;
+    const int scales[] = {0, 0, JPEG_SCALE_HALF, 0, JPEG_SCALE_QUARTER, 0, 0, 0, JPEG_SCALE_EIGHTH};
+    CoverThumbTarget target = {pixels, size, (imageW + divisor - 1) / divisor, (imageH + divisor - 1) / divisor};
+    if (target.srcW > 0 && target.srcH > 0)
+    {
+      memset(pixels, 0, size * size * sizeof(uint16_t));
+      jpeg.setUserPointer(&target);
+      jpeg.setPixelType(RGB565_BIG_ENDIAN); // same byte order as the band sprite
+      ok = jpeg.decode(0, 0, scales[divisor]) == 1;
+    }
+    jpeg.close();
+  }
+  coverArchiveUnlock();
+  return ok;
+}
+
 class Screensaver
 {
 public:
@@ -198,12 +262,6 @@ private:
     const int16_t *px, *py;
   };
 
-  struct ThumbTarget
-  {
-    uint16_t *pixels;
-    int srcW, srcH; // decoded size
-  };
-
   struct Link
   {
     float fx0, fy0, fx1, fy1;
@@ -336,55 +394,9 @@ private:
   // to another. Each frame the thumbnail is mapped onto it by inverse affine
   // mapping (nearest pixel), then the outline is drawn anti-aliased.
 
-  // JPEGDEC callback: scales a decoded block into the thumbnail (pUser).
-  // Thumbnail pixel (u, v) takes decoded pixel (u * srcW / THUMB, v * srcH / THUMB).
-  static int thumbDraw(JPEGDRAW *pDraw)
-  {
-    ThumbTarget *t = (ThumbTarget *)pDraw->pUser;
-    int vStart = (pDraw->y * THUMB + t->srcH - 1) / t->srcH;
-    int vEnd = min(((pDraw->y + pDraw->iHeight) * THUMB + t->srcH - 1) / t->srcH, THUMB);
-    int uStart = (pDraw->x * THUMB + t->srcW - 1) / t->srcW;
-    int uEnd = min(((pDraw->x + pDraw->iWidth) * THUMB + t->srcW - 1) / t->srcW, THUMB);
-    for (int v = vStart; v < vEnd; v++)
-    {
-      const uint16_t *row = &pDraw->pPixels[(v * t->srcH / THUMB - pDraw->y) * pDraw->iWidth];
-      for (int u = uStart; u < uEnd; u++)
-      {
-        t->pixels[v * THUMB + u] = row[u * t->srcW / THUMB - pDraw->x];
-      }
-    }
-    return 1;
-  }
-
   bool loadCover(Cover &c, int slot)
   {
-    char path[16];
-    coverArchiveSlotPath(slot, path, sizeof(path));
-    if (!coverArchiveLock(pdMS_TO_TICKS(20)))
-      return false; // being replaced right now; try another time
-
-    bool ok = false;
-    if (jpeg.open(path, myOpen, myClose, myRead, mySeek, thumbDraw))
-    {
-      // Most reduction that still leaves at least THUMB pixels (300 px: 1/4)
-      int imageW = jpeg.getWidth();
-      int imageH = jpeg.getHeight();
-      int divisor = 8;
-      while (divisor > 1 && (imageW / divisor < THUMB || imageH / divisor < THUMB))
-        divisor /= 2;
-      const int scales[] = {0, 0, JPEG_SCALE_HALF, 0, JPEG_SCALE_QUARTER, 0, 0, 0, JPEG_SCALE_EIGHTH};
-      ThumbTarget target = {c.pixels, (imageW + divisor - 1) / divisor, (imageH + divisor - 1) / divisor};
-      if (target.srcW > 0 && target.srcH > 0)
-      {
-        memset(c.pixels, 0, THUMB * THUMB * sizeof(uint16_t));
-        jpeg.setUserPointer(&target);
-        jpeg.setPixelType(RGB565_BIG_ENDIAN); // same byte order as the band sprite
-        ok = jpeg.decode(0, 0, scales[divisor]) == 1;
-      }
-      jpeg.close();
-    }
-    coverArchiveUnlock();
-    return ok;
+    return decodeCoverThumb(slot, c.pixels, THUMB);
   }
 
   bool coverSlotShown(int slot)

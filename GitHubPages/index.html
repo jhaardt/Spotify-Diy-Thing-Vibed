@@ -91,6 +91,7 @@
        side by side without cropping (columns in the ratio of their widths) */
     .shots + .shots { margin-top: 16px; }
     .shots.mixed { grid-template-columns: 1529fr 564fr; }
+    .shots.three { grid-template-columns: 1fr 1fr 1fr; }
     .shots figcaption {
       margin-top: 8px;
       font-size: 13px;
@@ -228,7 +229,7 @@
 
     @media (max-width: 560px) {
       main { padding-top: 48px; }
-      .shots, .shots.mixed { grid-template-columns: 1fr; }
+      .shots, .shots.mixed, .shots.three { grid-template-columns: 1fr; }
       .shots .tall img { max-width: 240px; margin: 0 auto; }
       .shops { grid-template-columns: 1fr; }
       .install { padding: 22px; }
@@ -240,7 +241,7 @@
     <header>
       <h1>SPOTIFY DIY THING VIBED</h1>
       <p class="tagline">What's playing on Spotify, on a cheap ESP32 touch screen.</p>
-      <p class="features">Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.</p>
+      <p class="features">Album art · title · artist · progress · touch controls · three screensavers while paused · landscape or portrait.</p>
       <div class="rule" aria-hidden="true"><span></span><span></span><span></span></div>
     </header>
 
@@ -260,8 +261,22 @@
         <figcaption>Settings menu</figcaption>
       </figure>
       <figure>
-        <img src="images/screensaver.png" width="1529" height="929" alt="Pause screensaver with drifting triangles and album covers">
-        <figcaption>Screensaver</figcaption>
+        <img src="images/screensaver-settings.png" width="1529" height="929" alt="Screensaver settings: on/off switch, start delay, and the looks Shapes, Arcade, Memory, Random">
+        <figcaption>Screensaver settings</figcaption>
+      </figure>
+    </div>
+    <div class="shots three">
+      <figure>
+        <img src="images/screensaver.png" width="1529" height="929" alt="Shapes screensaver with drifting triangles and album covers">
+        <figcaption>Screensaver: Shapes</figcaption>
+      </figure>
+      <figure>
+        <img src="images/arcade.png" width="1529" height="929" alt="Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives">
+        <figcaption>Screensaver: Arcade</figcaption>
+      </figure>
+      <figure>
+        <img src="images/memory.png" width="1529" height="929" alt="Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back">
+        <figcaption>Screensaver: Memory</figcaption>
       </figure>
     </div>
 

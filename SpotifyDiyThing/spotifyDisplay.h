@@ -103,6 +103,7 @@ class SpotifyDisplay {
     // Settings menu (CYD: BOOT button). Like the screensaver, drawing calls
     // only update state while it is open. Optional.
     virtual bool isMenuActive() { return false; }
+    virtual void openSettingsMenu() {} // double reset at start (SpotifyDiyThing.ino)
 
     bool setAlbumArtUrl(const char* albumArtUrl){
       if (albumArtUrl == NULL)

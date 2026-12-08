@@ -15,7 +15,13 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
   spotifyLogic.h              Spotify client, FreeRTOS background task, queues, progress bar, album-art pipeline
   cheapYellowLCD.h            CheapYellowDisplay: TFT_eSPI drawing, JPEG decode, touch zones, text scrolling
   matrixDisplay.h             MatrixDisplay: HUB75 DMA panel drawing and JPEG decode
-  screensaver.h               CYD pause screensaver (drifting triangles, 3 album covers + web), drawn in sprite bands
+  screensaver.h               CYD pause screensaver "Shapes" (drifting triangles, 3 album covers + web), drawn in sprite
+                              bands; also decodeCoverThumb(), shared cover thumbnail decoding
+  arcadeScreensaver.h         CYD pause screensaver "Arcade": 32 px covers in a marching formation, self-playing cannon,
+                              particles, score line with wave and lives (drawn with drawUiText's fonts); same band
+                              rendering, all buffers on the heap only while it runs
+  memoryScreensaver.h         CYD pause screensaver "Memory": self-playing pairs game, 12 cards of 75 px decoded from the
+                              cover archive straight to the panel; only the card back (11 KB) is kept in memory
   coverArchive.h              Ring buffer of 24 album covers on SPIFFS (/ss0..23.jpg) for the screensaver;
                               written by the polling task after downloads: every new album until full,
                               then every 5th replaces the oldest
@@ -29,7 +35,7 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
   webStyle.h                  CSS of the setup web pages + addWebStyleRoutes() serving /style.css and /jost.woff
                               (WiFiManager portal via setWebServerCallback, Spotify setup page; the HTTPS
                               callback server in refreshToken.h serves both itself)
-  WifiManagerHandler.h        WiFiManager captive portal (AP "SpotifyDIY"/"thing123"), double-reset detector
+  WifiManagerHandler.h        WiFiManager captive portal (AP "SpotifyDIY"/"thing123"), double-reset detector (opens the settings menu)
   configFile.h                Load/save clientId, clientSecret, refreshToken as JSON on SPIFFS
   settings.h                  User settings from the BOOT menu (/settings.json: rotation, screensaver on/minutes)
                               + RTC "boot action" so the menu can restart into the WiFi portal / Spotify login
@@ -40,7 +46,8 @@ scripts/                      PlatformIO extra_scripts + standalone generators
                               5 s timeout, any 2xx counts as success for player commands
   generate_tls_credentials.py Standalone: writes SpotifyDiyThing/tlsCredentials.h via OpenSSL
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h and webAssets.h (needs pillow, fonttools)
-  render_readme_images.py     Standalone: draws images/*.png (player, portrait, settings, screensaver, touch zones)
+  render_readme_images.py     Standalone: draws images/*.png (player, portrait, settings, screensaver settings, Shapes / Arcade / Memory,
+                              touch zones, back of the board with BOOT / RST)
                               from the UI's layout, fonts and icons, plus images/readme/ (README title card, section
                               headings, setup steps, install button in the setup pages' style; GitHub allows no CSS).
                               Update its numbers when the UI layout changes, and README_HEADINGS / README_STEPS when
@@ -71,7 +78,7 @@ Include order matters because the headers share globals (`spotify`, `client`, `r
 
 ### Boot sequence (`setup()`)
 
-1. `takeBootAction()` (settings.h): reads and clears the action the menu stored before restarting. Double-reset detector: two resets within 10 s forces the config portal; so does `BOOT_ACTION_WIFI_SETUP`.
+1. `takeBootAction()` (settings.h): reads and clears the action the menu stored before restarting. `BOOT_ACTION_WIFI_SETUP` forces the config portal. Double-reset detector: two resets within 10 s boot normally and then open the settings menu (`openSettingsMenu()` at the end of `setup()`); a failed WiFi connection still makes WiFiManager open its portal.
 2. `displaySetup()`, mount SPIFFS (formats on first failure), `loadUserSettings()` and apply the saved rotation.
 3. `fetchConfigFile()` from `/spotify_diy_config.json`; missing client ID/secret forces the portal.
 4. `setupWiFiManager()`: connect or run the captive portal. Saving new values writes the config and **reboots**.
@@ -107,7 +114,7 @@ Consistency rules that are easy to break:
 ### Display details
 
 - **CYD:** rotation from the settings (TFT_eSPI 0..3). `applyRotation()` in `cheapYellowLCD.h` sets display + touch rotation and the layout: landscape (1, 3) 320x240, portrait (0, 2) 240x320 with cover, buttons, bar and text stacked. Setup screens (`drawSetupScreen`) switch to landscape; `showDefaultScreen` switches back. Touch zones (`TouchZones` in `touchScreen.h`), landscape: y ≥ 175 text area (tap scrolls long lines), 155–175 progress bar (ignored), above that album cover = play/pause, x < 120 previous, x > 200 next. Portrait: y < 160 play/pause, then left/right half = previous/next down to 208, bar to 234, text below. The progress bar is drawn into a `TFT_eSprite` to avoid flicker. The pause icon saves the cover pixels underneath it during JPEG decode (`PauseOverlayBackup`) so removing it doesn't need a full redraw.
-- **Settings menu (CYD):** the BOOT button (GPIO0, polled in `checkForInput`; holding it at startup no longer does anything) opens it. While the menu or the screensaver is open, `playerHidden()` is true and drawing calls only update state; closing redraws via `redrawPlayerScreen()` + `restorePlaybackOverlay()`. The menu can't run the WiFi portal or the OAuth flow itself (the polling task owns the network), so those rows store a `BootAction` in `RTC_NOINIT` memory and `ESP.restart()`. The main page has 4 tiles (Spotify, WiFi, Screen, Screensaver), each opening a `MenuPage`; tapping the title bar goes back / closes. Screen shows 4 rotation previews drawn through `rotationPointToPanel`/`panelPointToRotation` (so each shows how that rotation looks as the device is held now; layouts come from `PlayerLayout`), and Screensaver has an on/off bar plus a `-` / value / `+` stepper through `SCREENSAVER_DELAY_STEPS` (seconds; value in `FONT_BIG`). Settings are saved to SPIFFS only when the menu closes. `-DSCREENSAVER_DELAY_MS=...` still overrides the menu's delay for testing.
+- **Settings menu (CYD):** the BOOT button (GPIO0, polled in `checkForInput`; holding it at startup no longer does anything) opens it. While the menu or the screensaver is open, `playerHidden()` is true and drawing calls only update state; closing redraws via `redrawPlayerScreen()` + `restorePlaybackOverlay()`. The menu can't run the WiFi portal or the OAuth flow itself (the polling task owns the network), so those rows store a `BootAction` in `RTC_NOINIT` memory and `ESP.restart()`. The main page has 4 tiles (Spotify, WiFi, Screen, Screensaver), each opening a `MenuPage`, and below them a `MAIN_FOOTER_H` line with the build time (`formatBuildTime`, from `__DATE__`/`__TIME__`; every firmware change recompiles the single `.ino` unit, so it stays current); tapping the title bar goes back / closes. Screen shows 4 rotation previews drawn through `rotationPointToPanel`/`panelPointToRotation` (so each shows how that rotation looks as the device is held now; layouts come from `PlayerLayout`), and Screensaver has, top to bottom, an On/Off row with a switch (`screensaverEnabled`), a `-` / value / `+` stepper through `SCREENSAVER_DELAY_STEPS` (seconds; value in `FONT_BIG`) and a Shapes / Arcade / Memory / Random bar (`screensaverStyle`, default Random, which picks a look in `startScreensaver`; one line in landscape, two in portrait). Settings are saved to SPIFFS only when the menu closes. `-DSCREENSAVER_DELAY_MS=...` still overrides the menu's delay for testing.
 - **Matrix:** 64x64 HUB75 via I2S DMA, album art and pause icon only; track text, progress and input methods are empty stubs.
 
 ### Security constraints

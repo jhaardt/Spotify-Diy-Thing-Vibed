@@ -2,15 +2,19 @@
 
 <img src="images/readme/hero.png" width="100%" alt="Spotify DIY Thing Vibed: what's playing on Spotify, on a cheap ESP32 touch screen">
 
-Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.
+Album art · title · artist · progress · touch controls · three screensavers while paused · landscape or portrait.
 
 | Landscape | Portrait |
 | :---: | :---: |
 | <img src="images/player.png" height="300" alt="Player screen in landscape with album art, progress bar and track info"> | <img src="images/portrait.png" height="300" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info"> |
 
-| Settings menu | Screensaver |
+| Settings menu | Screensaver settings |
 | :---: | :---: |
-| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.png) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.png) |
+| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below](images/settings.png) | ![Screensaver settings: on/off switch, start delay, and the looks Shapes, Arcade, Memory, Random](images/screensaver-settings.png) |
+
+| Screensaver: Shapes | Screensaver: Arcade | Screensaver: Memory |
+| :---: | :---: | :---: |
+| ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) | ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
 <sub>Chrome or Edge on desktop</sub>
@@ -39,13 +43,18 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 - **[Jost](https://github.com/indestructible-type/Jost) font.** A geometric typeface in the Bauhaus/Futura tradition, drawn with smooth edges. Long lines end in "…". [SIL Open Font License 1.1](fonts/Jost/OFL.txt).
 - **Setup web pages in the same style.** The WiFi setup portal and the Spotify login page use the same colours and the Jost font, served by the device itself (works without internet on the phone).
 - **Smooth progress bar.** White pill on a grey track with `1:23 / 3:45` in the middle. The fill edge is anti-aliased at 1/16-pixel precision, so it glides instead of stepping.
-- **Screensaver.** 10 irregular triangles and 3 of your recent album covers drift, spin, grow and change shape, joined by a faint web of lines. The device keeps the last 24 different covers (every new album until it has 24, then every 5th replaces the oldest). Anti-aliased, about 30 fps. On/off and start delay in the [settings menu](#settings-menu), the look in [screensaver.h](SpotifyDiyThing/screensaver.h).
+- **Three screensavers made from your album covers.** The device keeps the last 24 different covers (every new album until it has 24, then every 5th replaces the oldest). By default a random one of the three starts each time (it may be the same as last time):
+  - **Shapes:** 10 irregular triangles and 3 covers drift, spin, grow and change shape, joined by a faint web of lines. Anti-aliased, about 30 fps. ([screensaver.h](SpotifyDiyThing/screensaver.h))
+  - **Arcade:** up to 15 covers march across the screen in formation while a green play-button cannon shoots them apart into pixels and dodges what they drop. Score, wave and 3 lives in a line at the top; each wave is a bit faster and shows other covers. It plays itself. ([arcadeScreensaver.h](SpotifyDiyThing/arcadeScreensaver.h))
+  - **Memory:** 12 cards with your covers as faces and one more, darkened, as the card back. The device plays the pairs game with a turning animation, remembering most cards it has seen, but not all. ([memoryScreensaver.h](SpotifyDiyThing/memoryScreensaver.h))
+
+  On/off, start delay and look (or Random) in the [settings menu](#settings-menu).
 - **Portrait or landscape.** The screen can be turned in 90° steps from the [settings menu](#settings-menu); in portrait, cover, controls, progress bar and text are stacked.
 
 ### Feel
 
 - **Touch controls** (see [Using it](#using-it)).
-- **Settings menu on the BOOT button.** Big touch tiles for Spotify login, WiFi, screen orientation and screensaver (see [Settings menu](#settings-menu)).
+- **Settings menu on the BOOT button** (or press reset twice). Big touch tiles for Spotify login, WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
 
@@ -74,7 +83,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
   | `suppress_spotify_sensitive_logs.py` | patches SpotifyArduino: no token logging, 5 s timeout, any 2xx counts as success, correct `transferPlayback` JSON |
   | `generate_tls_credentials.py` | creates the HTTPS certificate and key |
   | `generate_ui_assets.py` | renders fonts and icons into `uiAssets.h` and the web font into `webAssets.h` (only after changing them; needs `pip install pillow fonttools`) |
-  | `render_readme_images.py` | draws the screen pictures in `images/` from the firmware's layout, fonts and icons (made-up covers and tracks) |
+  | `render_readme_images.py` | draws the pictures in `images/` (screens, screensavers, the back of the board) from the firmware's layout, fonts and icons, with made-up covers and tracks, plus the README's headings and buttons |
 
 - Custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app.
 - The web flasher is rebuilt from `main` by GitHub Actions on every push.
@@ -164,7 +173,7 @@ The setup page opens automatically. Tap **Configure WiFi**, then enter:
 Save. The device restarts.
 
 > [!TIP]
-> Need this page again later? Press **BOOT** and choose *WiFi → Open WiFi setup*, or press the reset button **twice** within 10 seconds.
+> Need this page again later? Press **BOOT** (or the reset button **twice** within 10 seconds) and choose *WiFi → Open WiFi setup*. If the device can't connect to your WiFi, this page opens by itself.
 
 <a name="step-4"></a>
 <img src="images/readme/step-4.png" width="100%" alt="Step 4: Log in to Spotify">
@@ -191,16 +200,20 @@ Tap the **cover** to play / pause, the **left** or **right** side to skip. The p
 **Portrait:** cover on top, previous / next below it, then the progress bar and the text. Tap the cover to play / pause, the left or right half below it to skip.
 
 - **Paused?** A round play button sits on the cover.
-- **Screensaver** after 6 minutes of pause without a touch (change or switch it off in the [settings menu](#settings-menu)). Any tap wakes it (without pressing anything), and so does starting music on another device.
+- **Screensaver** after 6 minutes of pause without a touch: Shapes, Arcade or Memory, picked at random (choose one, change the delay or switch it off in the [settings menu](#settings-menu)). Any tap wakes it (without pressing anything), and so does starting music on another device.
 - **Paused on your PC for a long time?** Tapping the cover still resumes it there.
 
 ### The two buttons on the board
+
+Both are on the back, in the corner below the ESP32 module. With the USB port on the right, **RST** is the one nearer the edge and **BOOT** is next to it.
+
+<p align="center"><img src="images/back.png" width="560" alt="Back of the board with the USB port on the right: RST (restart, press twice for the settings menu) and BOOT (settings menu) are the two small white buttons in the bottom-left corner below the ESP32 module, RST nearer the edge; the USB port is for power and flashing"></p>
 
 | Button | How | What happens |
 | --- | --- | --- |
 | **BOOT** | press once while running | Opens the [settings menu](#settings-menu). Press again to close it. |
 | **RST** | press once | Restarts the device. |
-| **RST** | press **twice** within 10 seconds | Opens the WiFi setup page (step 3), same as *WiFi* in the menu. |
+| **RST** | press **twice** within 10 seconds | Restarts and opens the [settings menu](#settings-menu), like BOOT. |
 
 > [!WARNING]
 > Don't hold BOOT *while* pressing RST: that puts the board into flashing mode and the screen stays dark. Press RST once more to get out of it.
@@ -208,14 +221,16 @@ Tap the **cover** to play / pause, the **left** or **right** side to skip. The p
 <a name="settings-menu"></a>
 <img src="images/readme/h-settings-menu.png" width="100%" alt="Settings menu">
 
-Press **BOOT**. The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Tap the title bar (*Back* / *Close*) to go back or leave.
+Press **BOOT**, or press **RST** twice within 10 seconds. The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Below them a small line shows when the firmware was built (e.g. *Built 2026-12-08 14:05*), so you can tell which version is installed. Tap the title bar (*Back* / *Close*) to go back or leave.
 
 | Tile | Page |
 | --- | --- |
 | **Spotify** | *Log in again*: restarts into the Spotify login (step 4), e.g. to switch accounts. |
 | **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
 | **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
-| **Screensaver** | Tap the top bar to switch it on or off. Below it, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). |
+| **Screensaver** | The top row turns it **On** or **Off** (tap anywhere on it). Below that, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). The bar at the bottom picks the look: **Shapes** (drifting triangles and covers), **Arcade** (your covers march in formation and a cannon shoots them apart), **Memory** (a pairs game with your covers as cards) or **Random** (the default: one of the three, picked anew each time it starts). In portrait the four looks are in two lines. |
+
+<p align="center"><img src="images/screensaver-settings.png" width="480" alt="Screensaver page: On/Off row with a switch, - 6 min +, and the bar Shapes, Arcade, Memory, Random"></p>
 
 The settings are kept across restarts; erasing the device resets them.
 

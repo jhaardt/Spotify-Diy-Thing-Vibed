@@ -134,6 +134,10 @@ int32_t mySeek(JPEGFILE *handle, int32_t position)
 
 #include "screensaver.h" // decodes album covers with jpeg and the file callbacks above
 Screensaver screensaver(tft);
+#include "arcadeScreensaver.h" // the "Arcade" look; uses decodeCoverThumb from screensaver.h
+ArcadeScreensaver arcadeScreensaver(tft);
+#include "memoryScreensaver.h" // the "Memory" look
+MemoryScreensaver memoryScreensaver(tft);
 
 // Player layout for one orientation. Landscape (rotation 1, 3) is the
 // original 320 x 240 layout; portrait (0, 2) stacks cover, buttons, bar and
@@ -338,6 +342,14 @@ public:
       if (ts.touched())
       {
         wakeScreensaver();
+      }
+      else if (runningStyle == SCREENSAVER_ARCADE)
+      {
+        arcadeScreensaver.update();
+      }
+      else if (runningStyle == SCREENSAVER_MEMORY)
+      {
+        memoryScreensaver.update();
       }
       else
       {
@@ -547,7 +559,40 @@ public:
     coverFlashActive = false;
     buttonHighlightActive = false;
     screensaverActive = true;
-    screensaver.begin(screenWidth, screenHeight);
+    runningStyle = userSettings.screensaverStyle;
+    if (runningStyle == SCREENSAVER_RANDOM)
+    {
+      runningStyle = random(SCREENSAVER_RANDOM); // any of the three looks, repeats allowed
+    }
+    if (runningStyle == SCREENSAVER_ARCADE)
+    {
+      arcadeScreensaver.begin(screenWidth, screenHeight);
+    }
+    else if (runningStyle == SCREENSAVER_MEMORY)
+    {
+      memoryScreensaver.begin(screenWidth, screenHeight);
+    }
+    else
+    {
+      screensaver.begin(screenWidth, screenHeight);
+    }
+  }
+
+  void endScreensaver()
+  {
+    if (runningStyle == SCREENSAVER_ARCADE)
+    {
+      arcadeScreensaver.end();
+    }
+    else if (runningStyle == SCREENSAVER_MEMORY)
+    {
+      memoryScreensaver.end();
+    }
+    else
+    {
+      screensaver.end();
+    }
+    screensaverActive = false;
   }
 
   // Redraws the player screen from saved state. The caller (wakeScreensaver)
@@ -559,8 +604,7 @@ public:
       return;
     }
 
-    screensaver.end();
-    screensaverActive = false;
+    endScreensaver();
     waitForTouchRelease = true;
 
     redrawPlayerScreen();
@@ -571,6 +615,12 @@ public:
     return screensaverActive;
   }
 
+  // Opens the settings menu as if BOOT was pressed (double reset at start)
+  void openSettingsMenu()
+  {
+    openMenu();
+  }
+
   bool isMenuActive()
   {
     return menuActive;
@@ -578,6 +628,7 @@ public:
 
 private:
   bool screensaverActive = false;
+  uint8_t runningStyle = SCREENSAVER_SHAPES; // which screensaver runs (fixed until it ends)
   bool menuActive = false;
   bool waitForTouchRelease = false; // the waking touch must end before taps count
 
@@ -690,8 +741,7 @@ private:
   {
     if (screensaverActive)
     {
-      screensaver.end();
-      screensaverActive = false;
+      endScreensaver();
       slowPolling = false;
     }
     stopTextScroll();
@@ -798,11 +848,15 @@ private:
     }
 
     case MENU_PAGE_SCREENSAVER:
-      if (y < screensaverToggleBottom() + 4)
+      if (y < screensaverRowBottom() + 4)
       {
         userSettings.screensaverEnabled = !userSettings.screensaverEnabled;
         settingsChanged = true;
         drawScreensaverControls();
+      }
+      else if (y >= styleBarTop() - 4)
+      {
+        chooseScreensaverStyle(screensaverStyleAt(x, y));
       }
       else if (userSettings.screensaverEnabled)
       {
@@ -908,7 +962,8 @@ private:
       char value[4];
       const char *unit;
       formatScreensaverDelay(userSettings.screensaverSeconds, value, sizeof(value), unit);
-      snprintf(screensaverValue, sizeof(screensaverValue), "On, %s %s", value, unit);
+      snprintf(screensaverValue, sizeof(screensaverValue), "%s, %s %s",
+               SCREENSAVER_STYLE_NAMES[userSettings.screensaverStyle], value, unit);
     }
     else
     {
@@ -926,6 +981,29 @@ private:
       drawUiText(FONT_TITLE, titles[cell], x + w / 2, midY - 10, UI_PAPER, MC_DATUM, UI_TRACK);
       drawUiText(FONT_BODY, values[cell], x + w / 2, midY + 14, UI_YELLOW, MC_DATUM, UI_TRACK);
     }
+
+    char build[32];
+    formatBuildTime(build, sizeof(build));
+    drawUiText(FONT_TIME, build, screenCenterX, screenHeight - MAIN_FOOTER_H / 2 - 2, UI_MUTED, MC_DATUM);
+  }
+
+  // Line under the main page's tiles: when this firmware was built
+  static const int MAIN_FOOTER_H = 18;
+
+  // "Built 2026-12-08 14:05" from the compiler's __DATE__ ("Dec  8 2026")
+  // and __TIME__ ("14:05:33")
+  static void formatBuildTime(char *out, size_t size)
+  {
+    static const char months[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
+    const char *date = __DATE__;
+    const char *time = __TIME__;
+    int month = 0;
+    for (int i = 0; i < 12; i++)
+    {
+      if (strncmp(date, months + 3 * i, 3) == 0)
+        month = i + 1;
+    }
+    snprintf(out, size, "Built %.4s-%02d-%02d %.5s", date + 7, month, atoi(date + 4), time);
   }
 
   // ---- Spotify / WiFi pages: explanation and one big button ----
@@ -973,7 +1051,8 @@ private:
     int columns, rows;
     menuGridSize(columns, rows);
     w = (screenWidth - 16) / columns;
-    h = (screenHeight - MENU_TOP - 4) / rows;
+    int footer = menuPage == MENU_PAGE_MAIN ? MAIN_FOOTER_H : 0;
+    h = (screenHeight - MENU_TOP - 4 - footer) / rows;
     x = 8 + (cell % columns) * w;
     y = MENU_TOP + (cell / columns) * h;
   }
@@ -994,7 +1073,44 @@ private:
     return -1;
   }
 
-  // ---- Screensaver page: on/off button, then - delay + ----
+  // ---- Screensaver page, top to bottom: on/off row, - delay +, then
+  // Shapes | Arcade | Memory | Random ----
+
+  static const int SCREENSAVER_STYLE_COUNT = 4; // ScreensaverStyle values, in bar order
+  static constexpr const char *SCREENSAVER_STYLE_NAMES[SCREENSAVER_STYLE_COUNT] = {"Shapes", "Arcade", "Memory",
+                                                                                    "Random"};
+
+  // The looks bar: one line of 4 in landscape, two lines of 2 in portrait
+  static const int STYLE_ROW_H = 46;
+
+  int styleColumns()
+  {
+    return screenWidth > screenHeight ? SCREENSAVER_STYLE_COUNT : 2;
+  }
+
+  int styleRows()
+  {
+    return SCREENSAVER_STYLE_COUNT / styleColumns();
+  }
+
+  int screensaverStyleAt(int x, int y)
+  {
+    int columns = styleColumns();
+    int column = constrain((x - 16) * columns / (screenWidth - 32), 0, columns - 1);
+    int row = constrain((y - styleBarTop()) / STYLE_ROW_H, 0, styleRows() - 1);
+    return row * columns + column;
+  }
+
+  void chooseScreensaverStyle(int style)
+  {
+    if (style == userSettings.screensaverStyle)
+    {
+      return;
+    }
+    userSettings.screensaverStyle = style;
+    settingsChanged = true;
+    drawScreensaverControls();
+  }
 
   // Under a minute in seconds, otherwise in whole minutes
   static void formatScreensaverDelay(unsigned seconds, char *value, size_t valueSize, const char *&unit)
@@ -1036,9 +1152,16 @@ private:
     drawScreensaverControls();
   }
 
-  int screensaverToggleBottom()
+  // On/off row: "On" / "Off" and a switch; the whole row is the button
+  int screensaverRowBottom()
   {
-    return MENU_TOP + 4 + 50;
+    return MENU_TOP + 4 + 36;
+  }
+
+  // The looks bar sits at the bottom of the page
+  int styleBarTop()
+  {
+    return screenHeight - 6 - styleRows() * STYLE_ROW_H;
   }
 
   void drawScreensaverControls()
@@ -1046,21 +1169,48 @@ private:
     bool enabled = userSettings.screensaverEnabled;
     tft.fillRect(0, MENU_TOP, screenWidth, screenHeight - MENU_TOP, UI_INK);
 
-    // On / off: the whole bar is the button
-    int toggleTop = MENU_TOP + 4;
-    int toggleBottom = screensaverToggleBottom();
-    tft.fillSmoothRoundRect(16, toggleTop, screenWidth - 32, toggleBottom - toggleTop, 12, UI_TRACK, UI_INK);
-    int toggleMid = (toggleTop + toggleBottom) / 2;
-    drawUiText(FONT_TITLE, "Screensaver", 30, toggleMid, UI_PAPER, ML_DATUM, UI_TRACK);
-    drawUiText(FONT_TITLE, enabled ? "On" : "Off", screenWidth - 30, toggleMid, enabled ? UI_YELLOW : UI_MUTED,
-               MR_DATUM, UI_TRACK);
+    // On / off: switch yellow with the knob right = on, grey with it left = off
+    int rowTop = MENU_TOP + 4;
+    int rowBottom = screensaverRowBottom();
+    int rowMid = (rowTop + rowBottom) / 2;
+    tft.fillSmoothRoundRect(16, rowTop, screenWidth - 32, rowBottom - rowTop, 12, UI_TRACK, UI_INK);
+    drawUiText(FONT_BODY, enabled ? "On" : "Off", 30, rowMid, enabled ? UI_PAPER : UI_MUTED, ML_DATUM, UI_TRACK);
+    const int switchW = 44, switchH = 24;
+    int switchX = screenWidth - 30 - switchW;
+    tft.fillSmoothRoundRect(switchX, rowMid - switchH / 2, switchW, switchH, switchH / 2,
+                            enabled ? UI_YELLOW : UI_INK, UI_TRACK);
+    int knobX = enabled ? switchX + switchW - switchH / 2 : switchX + switchH / 2;
+    tft.fillSmoothCircle(knobX, rowMid, switchH / 2 - 3, enabled ? UI_INK : UI_MUTED, enabled ? UI_YELLOW : UI_INK);
 
-    // -  6  +   with "Start after" above and "min" / "sec" below. Greyed out
-    // when off; - and + grey out at the ends.
+    // Shapes | Arcade | Memory | Random at the bottom: the chosen look in
+    // yellow (grey while the screensaver is off)
+    int barTop = styleBarTop();
+    int barW = screenWidth - 32;
+    int columns = styleColumns();
+    tft.fillSmoothRoundRect(16, barTop, barW, styleRows() * STYLE_ROW_H, 12, UI_TRACK, UI_INK);
+    // 4 in a line only fit in the body font; 2 in a line get the title font
+    const uint8_t *font = columns > 2 ? FONT_BODY : FONT_TITLE;
+    uint16_t chosenColor = enabled ? UI_YELLOW : UI_MUTED;
+    for (int i = 0; i < SCREENSAVER_STYLE_COUNT; i++)
+    {
+      int column = i % columns;
+      int segLeft = 16 + barW * column / columns;
+      int segRight = 16 + barW * (column + 1) / columns;
+      int segTop = barTop + (i / columns) * STYLE_ROW_H;
+      bool chosen = i == userSettings.screensaverStyle;
+      if (chosen)
+      {
+        tft.fillSmoothRoundRect(segLeft + 4, segTop + 4, segRight - segLeft - 8, STYLE_ROW_H - 8, 9, chosenColor,
+                                UI_TRACK);
+      }
+      drawUiText(font, SCREENSAVER_STYLE_NAMES[i], (segLeft + segRight) / 2, segTop + STYLE_ROW_H / 2,
+                 chosen ? UI_INK : UI_PAPER, MC_DATUM, chosen ? chosenColor : UI_TRACK);
+    }
+
+    // -  6  +   between them with "min" / "sec" below; greyed out when off,
+    // - and + at the ends
     uint16_t labelColor = enabled ? UI_PAPER : UI_MUTED;
-    drawUiText(FONT_BODY, "Start after", screenCenterX, toggleBottom + 8, labelColor, TC_DATUM);
-
-    int centerY = toggleBottom + (screenHeight - toggleBottom) / 2 - 2;
+    int centerY = rowBottom + (barTop - rowBottom) / 2 - 8;
     int buttonOffset = screenWidth > screenHeight ? 105 : 80;
     int step = screensaverDelayStep();
     const int buttonX[2] = {screenCenterX - buttonOffset, screenCenterX + buttonOffset};
@@ -1076,7 +1226,7 @@ private:
     const char *unit;
     formatScreensaverDelay(userSettings.screensaverSeconds, value, sizeof(value), unit);
     drawUiText(FONT_BIG, value, screenCenterX, centerY, enabled ? UI_YELLOW : UI_MUTED, MC_DATUM);
-    drawUiText(FONT_BODY, unit, screenCenterX, centerY + 40, labelColor, TC_DATUM);
+    drawUiText(FONT_BODY, unit, screenCenterX, centerY + 34, labelColor, TC_DATUM);
   }
 
   void drawRotationPage()

@@ -132,11 +132,14 @@ void setup()
     forceConfig = true;
   }
 
+  // Reset pressed twice within DRD_TIMEOUT: start normally, then open the
+  // settings menu (it has WiFi setup and Spotify login). If WiFi can't
+  // connect, WiFiManager still opens its setup page by itself.
   drd = new DoubleResetDetector(DRD_TIMEOUT, DRD_ADDRESS);
-  if (drd->detectDoubleReset())
+  bool openMenuAtStart = drd->detectDoubleReset();
+  if (openMenuAtStart)
   {
-    Serial.println(F("Forcing config mode as there was a Double reset detected"));
-    forceConfig = true;
+    Serial.println(F("Double reset detected, opening the settings menu after start"));
   }
 
   spotifyDisplay->displaySetup(&spotify);
@@ -205,6 +208,11 @@ void setup()
     {
       delay(1000);
     }
+  }
+
+  if (openMenuAtStart)
+  {
+    spotifyDisplay->openSettingsMenu();
   }
 }
 

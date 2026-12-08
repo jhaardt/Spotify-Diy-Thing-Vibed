@@ -21,10 +21,20 @@
 const uint16_t SCREENSAVER_DELAY_STEPS[] = {30, 60, 120, 180, 240, 300, 360, 480, 600, 900, 1200, 1800, 2700, 3600};
 const int SCREENSAVER_DELAY_STEP_COUNT = sizeof(SCREENSAVER_DELAY_STEPS) / sizeof(SCREENSAVER_DELAY_STEPS[0]);
 
+// Screensaver looks offered in the menu
+enum ScreensaverStyle : uint8_t
+{
+  SCREENSAVER_SHAPES = 0, // drifting triangles and covers (screensaver.h)
+  SCREENSAVER_ARCADE = 1, // covers in formation, shot by a cannon (arcadeScreensaver.h)
+  SCREENSAVER_MEMORY = 2, // pairs game with covers as cards (memoryScreensaver.h)
+  SCREENSAVER_RANDOM = 3, // one of the above, picked each time it starts
+};
+
 struct UserSettings
 {
   uint8_t rotation = 1;           // TFT rotation 0..3; 1 = the original landscape
   bool screensaverEnabled = true;
+  uint8_t screensaverStyle = SCREENSAVER_RANDOM;
   uint16_t screensaverSeconds = 360; // one of SCREENSAVER_DELAY_STEPS
 };
 
@@ -65,6 +75,8 @@ void loadUserSettings()
     userSettings.rotation = rotation;
   }
   userSettings.screensaverEnabled = json["screensaver"] | true;
+  int style = json["screensaverStyle"] | (int)SCREENSAVER_RANDOM;
+  userSettings.screensaverStyle = (style >= SCREENSAVER_SHAPES && style <= SCREENSAVER_RANDOM) ? style : SCREENSAVER_RANDOM;
   int seconds = json["screensaverSeconds"] | 360;
   if (validScreensaverSeconds(seconds))
   {
@@ -78,6 +90,7 @@ void saveUserSettings()
   json["rotation"] = userSettings.rotation;
   json["screensaver"] = userSettings.screensaverEnabled;
   json["screensaverSeconds"] = userSettings.screensaverSeconds;
+  json["screensaverStyle"] = userSettings.screensaverStyle;
 
   File file = SPIFFS.open(SETTINGS_JSON, "w");
   if (!file)
