@@ -362,6 +362,11 @@
     //  2. No such line (menu was open and BOOT closed it, the device is still
     //     starting, or older firmware): reset it twice; the double-reset
     //     detector logs "Double reset detected" and opens the menu after start.
+    // Every setSignals() call changes one line only. Chrome turns both lines
+    // on when it opens the port, and a driver switching two lines at once
+    // passes through "RTS on, DTR off" for a moment: that is a reset, which
+    // made the BOOT press land while the board was restarting.
+    // The serial output is logged to the browser console ([menu] ...).
     (() => {
       const button = document.getElementById("open-menu");
       const status = document.getElementById("menu-status");
@@ -377,7 +382,13 @@
       }
 
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-      const release = { dataTerminalReady: false, requestToSend: false };
+
+      // Both lines off, RTS first: on the way, "DTR on, RTS off" only taps
+      // BOOT for a moment, while the other order would reset the board.
+      async function releaseLines(port) {
+        await port.setSignals({ requestToSend: false });
+        await port.setSignals({ dataTerminalReady: false });
+      }
 
       button.addEventListener("click", async () => {
         let port;
@@ -388,7 +399,8 @@
         }
 
         button.disabled = true;
-        let log = ""; // serial output since the last step started
+        let log = "";        // serial output since the last step started
+        let transcript = ""; // everything, for the console
         let reader = null;
         let reading = null;
 
@@ -407,8 +419,6 @@
             status.textContent = "Couldn't open the port. Close the installer dialog and any serial monitor, then try again.";
             return;
           }
-          await port.setSignals(release);
-
           reader = port.readable.getReader();
           const decoder = new TextDecoder();
           reading = (async () => {
@@ -416,20 +426,27 @@
               for (;;) {
                 const { value, done } = await reader.read();
                 if (done) break;
-                log = (log + decoder.decode(value, { stream: true })).slice(-4000);
+                const text = decoder.decode(value, { stream: true });
+                log = (log + text).slice(-4000);
+                transcript += text;
               }
             } catch {
               // port closed or device unplugged
             }
           })();
 
-          // 1. Press BOOT
+          await releaseLines(port);
+
+          // 1. Press BOOT (unless releasing the lines already tapped it)
           status.textContent = "Pressing BOOT…";
-          await sleep(300);
-          log = "";
-          await port.setSignals({ dataTerminalReady: true, requestToSend: false }); // IO0 low
-          await sleep(400);
-          await port.setSignals(release);
+          if (!(await waitFor(MENU_OPENED, 300))) {
+            log = "";
+            transcript += "\n[page: BOOT down]\n";
+            await port.setSignals({ dataTerminalReady: true }); // IO0 low, RTS stays off
+            await sleep(400);
+            await port.setSignals({ dataTerminalReady: false });
+            transcript += "\n[page: BOOT up]\n";
+          }
           if (await waitFor(MENU_OPENED, 1500)) {
             status.textContent = "Done. The settings menu is open on the device.";
             return;
@@ -441,9 +458,10 @@
           log = "";
           for (let attempt = 1; attempt <= 3; attempt++) {
             status.textContent = attempt === 1 ? "Restarting the device…" : "Restarting it again…";
-            await port.setSignals({ dataTerminalReady: false, requestToSend: true }); // EN low
+            transcript += "\n[page: reset]\n";
+            await port.setSignals({ requestToSend: true }); // EN low, DTR stays off
             await sleep(100);
-            await port.setSignals(release);
+            await port.setSignals({ requestToSend: false });
             if (await waitFor(DOUBLE_RESET, 3000)) {
               status.textContent = "Done. The menu opens as soon as the device is back on WiFi.";
               return;
@@ -458,7 +476,8 @@
             await reading;
             reader.releaseLock();
           }
-          try { await port.setSignals(release); } catch {}
+          try { await releaseLines(port); } catch {}
+          console.log("[menu] serial output:\n" + transcript);
           try { await port.close(); } catch {}
           button.disabled = false;
         }
