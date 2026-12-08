@@ -59,7 +59,7 @@ partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used b
 GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in); its
                               "Open settings menu" button presses BOOT over Web Serial (DTR pulls IO0 low) and waits for
                               "Settings menu opened"; otherwise pulses RST twice and waits for "Double reset detected".
-                              Keep both log lines
+                              After a restart on open it waits for "Refreshing Access Tokens". Keep these log lines
 images/                       README / flasher page pictures, drawn by scripts/render_readme_images.py
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)
