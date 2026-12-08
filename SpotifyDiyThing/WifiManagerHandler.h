@@ -29,7 +29,12 @@ void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(c
   //set config save notify callback
   wm.setSaveConfigCallback(saveConfigCallback);
   //set callback that gets called when connecting to previous WiFi fails, and enters Access Point mode
-  wm.setAPCallback(configModeCallback);  
+  wm.setAPCallback(configModeCallback);
+
+  // Same look as the display (webStyle.h); font and CSS are served by the device
+  wm.setTitle("Spotify DIY Thing");
+  wm.setCustomHeadElement(WEB_STYLE_LINK);
+  wm.setWebServerCallback([&wm]() { addWebStyleRoutes(*wm.server); });
 
   WiFiManagerParameter clientIdParam(WM_CLIENT_ID_LABEL, "Client ID", clientId, 40);
   WiFiManagerParameter clientSecretParam(WM_CLIENT_SECRET_LABEL, "Client Secret", clientSecret, 40);

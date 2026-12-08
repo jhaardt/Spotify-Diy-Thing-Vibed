@@ -3,11 +3,15 @@
 # SPOTIFY DIY THING VIBED
 
 **What's playing on Spotify, on a cheap ESP32 touch screen.**<br>
-Album art · title · artist · progress · touch controls · a screensaver while paused.
+Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.
 
 | Player | Screensaver |
 | :---: | :---: |
 | ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.jpg) |
+
+| Settings menu | Portrait |
+| :---: | :---: |
+| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.jpg) | ![Player screen in portrait: cover on top, then skip buttons, progress bar and track info](images/portrait.jpg) |
 
 **[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)** &nbsp;·&nbsp; Chrome or Edge on desktop
 
@@ -30,8 +34,10 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 - **Flat, minimal interface.** Black background, warm white text, Spotify-style skip symbols that flash green when pressed. Setup screens use red and yellow accents.
 - **[Jost](https://github.com/indestructible-type/Jost) font.** A geometric typeface in the Bauhaus/Futura tradition, drawn with smooth edges. Long lines end in "…". [SIL Open Font License 1.1](fonts/Jost/OFL.txt).
+- **Setup web pages in the same style.** The WiFi setup portal and the Spotify login page use the same colours and the Jost font, served by the device itself (works without internet on the phone).
 - **Smooth progress bar.** White pill on a grey track with `1:23 / 3:45` in the middle. The fill edge is anti-aliased at 1/16-pixel precision, so it glides instead of stepping.
-- **Screensaver.** 10 irregular triangles and 3 of your recent album covers drift, spin, grow and change shape, joined by a faint web of lines. The device keeps the last 24 different covers (every new album until it has 24, then every 5th replaces the oldest). Anti-aliased, about 30 fps. Settings: `screensaverDelay` in [spotifyLogic.h](SpotifyDiyThing/spotifyLogic.h), the look in [screensaver.h](SpotifyDiyThing/screensaver.h).
+- **Screensaver.** 10 irregular triangles and 3 of your recent album covers drift, spin, grow and change shape, joined by a faint web of lines. The device keeps the last 24 different covers (every new album until it has 24, then every 5th replaces the oldest). Anti-aliased, about 30 fps. On/off and start delay in the [settings menu](#settings-menu), the look in [screensaver.h](SpotifyDiyThing/screensaver.h).
+- **Portrait or landscape.** The screen can be turned in 90° steps from the [settings menu](#settings-menu); in portrait, cover, controls, progress bar and text are stacked.
 
 ### Feel
 
@@ -176,9 +182,34 @@ The address only matters for this one login. The device saves the login, so it k
 +----------------------------------------+
 ```
 
+**Portrait:** cover on top, previous / next below it, then the progress bar and the text. Tap the cover to play / pause, the left or right half below it to skip.
+
 - **Paused?** A round play button sits on the cover.
-- **Screensaver** after 6 minutes of pause without a touch. Any tap wakes it (without pressing anything), and so does starting music on another device.
+- **Screensaver** after 6 minutes of pause without a touch (change or switch it off in the [settings menu](#settings-menu)). Any tap wakes it (without pressing anything), and so does starting music on another device.
 - **Paused on your PC for a long time?** Tapping the cover still resumes it there.
+
+### The two buttons on the board
+
+| Button | How | What happens |
+| --- | --- | --- |
+| **BOOT** | press once while running | Opens the [settings menu](#settings-menu). Press again to close it. |
+| **RST** | press once | Restarts the device. |
+| **RST** | press **twice** within 10 seconds | Opens the WiFi setup page (step 3), same as *WiFi* in the menu. |
+
+> Don't hold BOOT *while* pressing RST: that puts the board into flashing mode and the screen stays dark. Press RST once more to get out of it.
+
+### Settings menu
+
+Press **BOOT**. The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Tap the title bar (*Back* / *Close*) to go back or leave.
+
+| Tile | Page |
+| --- | --- |
+| **Spotify** | *Log in again*: restarts into the Spotify login (step 4), e.g. to switch accounts. |
+| **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
+| **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
+| **Screensaver** | Tap the top bar to switch it on or off. Below it, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). |
+
+The settings are kept across restarts; erasing the device resets them.
 
 ---
 

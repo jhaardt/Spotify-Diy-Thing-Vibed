@@ -10,12 +10,14 @@
 #include <unistd.h>
 #include <sys/time.h>
 #include "tlsCredentials.h"
+#include "webStyle.h"
 
 SpotifyArduino *spotify_refresh;
 
 // Built from the device's current IP when the login starts, like upstream:
 // "https://<ip>/callback/", URL-encoded. The Spotify app needs this exact URI.
 char callbackURI[64];
+char callbackURIPlain[48]; // the same, readable, for the setup page
 
 bool haveRefreshToken = false;
 char refreshToken[400];
@@ -92,32 +94,68 @@ static bool extractAuthorizationCode(const char *requestTarget, char *code, size
   return false;
 }
 
-static void sendHttpsResponse(esp_tls_t *tls, const char *status, const char *body)
+static bool writeHttps(esp_tls_t *tls, const char *data, size_t length)
 {
-  char response[256];
-  const size_t bodyLength = strlen(body);
-  const int responseLength = snprintf(
-      response,
-      sizeof(response),
-      "HTTP/1.1 %s\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: %u\r\nConnection: close\r\n\r\n%s",
+  size_t sent = 0;
+  while (sent < length)
+  {
+    const ssize_t written = esp_tls_conn_write(tls, data + sent, length - sent);
+    if (written <= 0)
+      return false;
+    sent += static_cast<size_t>(written);
+  }
+  return true;
+}
+
+static void sendHttpsResponse(esp_tls_t *tls, const char *status, const char *contentType,
+                              const char *body, size_t bodyLength, int cacheSeconds = 0)
+{
+  char header[256];
+  const int headerLength = snprintf(
+      header,
+      sizeof(header),
+      "HTTP/1.1 %s\r\nContent-Type: %s\r\nContent-Length: %u\r\nCache-Control: max-age=%d\r\nConnection: close\r\n\r\n",
       status,
+      contentType,
       static_cast<unsigned int>(bodyLength),
-      body);
-  if (responseLength < 0 || static_cast<size_t>(responseLength) >= sizeof(response))
+      cacheSeconds);
+  if (headerLength < 0 || static_cast<size_t>(headerLength) >= sizeof(header))
   {
     Serial.println("Unable to format HTTPS callback response");
     return;
   }
 
-  size_t sent = 0;
-  while (sent < static_cast<size_t>(responseLength))
+  if (writeHttps(tls, header, static_cast<size_t>(headerLength)))
+    writeHttps(tls, body, bodyLength); // PROGMEM is memory-mapped on the ESP32
+}
+
+// A small page in the style of the setup pages (webStyle.h)
+static void sendHttpsPage(esp_tls_t *tls, const char *status, const char *heading, const char *message)
+{
+  static char page[1024];
+  const int length = snprintf(
+      page,
+      sizeof(page),
+      "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+      "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+      "<title>Spotify DIY Thing</title>%s</head><body><div class='wrap'>"
+      "<h1>%s</h1><h3>Spotify DIY Thing</h3><p>%s</p></div></body></html>",
+      WEB_STYLE_LINK,
+      heading,
+      message);
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(page))
   {
-    const ssize_t written = esp_tls_conn_write(
-        tls, response + sent, static_cast<size_t>(responseLength) - sent);
-    if (written <= 0)
-      return;
-    sent += static_cast<size_t>(written);
+    Serial.println("Unable to format HTTPS callback page");
+    return;
   }
+  sendHttpsResponse(tls, status, "text/html; charset=utf-8", page, static_cast<size_t>(length));
+}
+
+static void sendHttpsError(esp_tls_t *tls, const char *status, const char *problem)
+{
+  char message[256];
+  snprintf(message, sizeof(message), "%s Go back to the setup page on the device's address and try again.", problem);
+  sendHttpsPage(tls, status, "Something went wrong", message);
 }
 
 static void handleHttpsClient(int clientSocket)
@@ -154,7 +192,7 @@ static void handleHttpsClient(int clientSocket)
 
   if (lineEnd == NULL)
   {
-    sendHttpsResponse(tls, "414 URI Too Long", "Request URI is too long");
+    sendHttpsError(tls, "414 URI Too Long", "The request was too long.");
     esp_tls_server_session_delete(tls);
     return;
   }
@@ -165,7 +203,7 @@ static void handleHttpsClient(int clientSocket)
 
   if (strncmp(httpsRequestLine, "GET ", 4) != 0)
   {
-    sendHttpsResponse(tls, "405 Method Not Allowed", "Only GET is supported");
+    sendHttpsError(tls, "405 Method Not Allowed", "Only GET is supported.");
     esp_tls_server_session_delete(tls);
     return;
   }
@@ -174,7 +212,7 @@ static void handleHttpsClient(int clientSocket)
   char *targetEnd = strchr(requestTarget, ' ');
   if (targetEnd == NULL)
   {
-    sendHttpsResponse(tls, "400 Bad Request", "Invalid request");
+    sendHttpsError(tls, "400 Bad Request", "The request was invalid.");
     esp_tls_server_session_delete(tls);
     return;
   }
@@ -184,17 +222,32 @@ static void handleHttpsClient(int clientSocket)
   const size_t pathLength = query == NULL
                                 ? strlen(requestTarget)
                                 : static_cast<size_t>(query - requestTarget);
+
+  // Stylesheet and font for the result page
+  if (pathLength == strlen("/style.css") && memcmp(requestTarget, "/style.css", pathLength) == 0)
+  {
+    sendHttpsResponse(tls, "200 OK", "text/css", WEB_STYLE_CSS, strlen(WEB_STYLE_CSS), 86400);
+    esp_tls_server_session_delete(tls);
+    return;
+  }
+  if (pathLength == strlen("/jost.woff") && memcmp(requestTarget, "/jost.woff", pathLength) == 0)
+  {
+    sendHttpsResponse(tls, "200 OK", "font/woff", reinterpret_cast<const char *>(JOST_WOFF), JOST_WOFF_LENGTH, 604800);
+    esp_tls_server_session_delete(tls);
+    return;
+  }
+
   if (pathLength != strlen("/callback/") ||
       memcmp(requestTarget, "/callback/", pathLength) != 0)
   {
-    sendHttpsResponse(tls, "404 Not Found", "Not found");
+    sendHttpsError(tls, "404 Not Found", "This page doesn't exist.");
     esp_tls_server_session_delete(tls);
     return;
   }
 
   if (!extractAuthorizationCode(requestTarget, authorizationCode, sizeof(authorizationCode)))
   {
-    sendHttpsResponse(tls, "400 Bad Request", "Missing or invalid authorization code");
+    sendHttpsError(tls, "400 Bad Request", "Spotify didn't send a valid login code.");
     esp_tls_server_session_delete(tls);
     return;
   }
@@ -202,7 +255,7 @@ static void handleHttpsClient(int clientSocket)
   const char *token = spotify_refresh->requestAccessTokens(authorizationCode, callbackURI);
   if (token == NULL)
   {
-    sendHttpsResponse(tls, "502 Bad Gateway", "Failed to get Spotify token");
+    sendHttpsError(tls, "502 Bad Gateway", "Spotify didn't accept the login. Check the Client ID, Client secret and Redirect URI.");
     esp_tls_server_session_delete(tls);
     return;
   }
@@ -210,14 +263,15 @@ static void handleHttpsClient(int clientSocket)
   const size_t tokenLength = strlen(token);
   if (tokenLength >= sizeof(refreshToken))
   {
-    sendHttpsResponse(tls, "500 Internal Server Error", "Spotify token is too long");
+    sendHttpsError(tls, "500 Internal Server Error", "The Spotify token is too long.");
     esp_tls_server_session_delete(tls);
     return;
   }
 
   memcpy(refreshToken, token, tokenLength + 1);
   haveRefreshToken = true;
-  sendHttpsResponse(tls, "200 OK", "Got Token, your device should be ready");
+  sendHttpsPage(tls, "200 OK", "All set",
+                "The device is logged in to Spotify and shows what you're playing. You can close this page.");
   esp_tls_server_session_delete(tls);
 }
 
@@ -249,7 +303,7 @@ static bool startHttpsCallbackServer()
   address.sin_port = htons(443);
   address.sin_addr.s_addr = htonl(INADDR_ANY);
   if (bind(listenSocket, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0 ||
-      listen(listenSocket, 1) < 0)
+      listen(listenSocket, 4) < 0) // page, stylesheet and font may arrive together
   {
     Serial.printf("Unable to listen for HTTPS callbacks: %d\n", errno);
     close(listenSocket);
@@ -312,36 +366,39 @@ static void stopHttpsCallbackServer()
 
 void handleRoot()
 {
-  char webpage[1150];
-  char scope[] = "user-read-playback-state%20user-modify-playback-state";
+  static char webpage[2300];
+  const char scope[] = "user-read-playback-state%20user-modify-playback-state";
 
   const char *webpageTemplate =
-    R"(
-<!DOCTYPE html>
-<html>
-  <head>
-    <meta charset="utf-8">
-    <meta http-equiv="X-UA-Compatible" content="IE=edge">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  </head>
-  <body onload='decode()'>
-    <div>
-      Click here to auth the device: <a href="https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s&scope=%s">spotify Auth</a>
-    </div>
-    </br>
-    <div>
-      Make sure to add <span style="font-weight:bold;" id="uri"> %s </span> to the "redirect URIs" in the <a href="https://developer.spotify.com/dashboard/applications">Spotify Developers Dashboard</a>
-    </div>
-  </body>
-  <script>
-    function decode() {
-        document.getElementById('uri').innerText = decodeURIComponent(document.getElementById('uri').innerText);
-    }
-</script>
-</html>
-)";
-  
-  sprintf(webpage, webpageTemplate, clientIdRefresh, callbackURI, scope, callbackURI);
+      "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+      "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+      "<title>Connect Spotify</title>%s</head><body><div class='wrap'>"
+      "<h1>Connect Spotify</h1><h3>Spotify DIY Thing</h3>"
+      "<div class='step'><span class='n'>1</span><div>Open your app in the "
+      "<a href='https://developer.spotify.com/dashboard' target='_blank' rel='noopener'>Spotify Developer Dashboard</a>, "
+      "go to <b>Settings</b>, add this <b>Redirect URI</b> and save:</div></div>"
+      "<span class='value' id='uri'>%s</span>"
+      "<button class='btn2' onclick='copyUri(this)'>Copy</button>"
+      "<div class='step'><span class='n'>2</span><div>Log in and allow access.</div></div>"
+      "<a class='btn' href='https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s&scope=%s'>"
+      "Log in with Spotify</a>"
+      "<p class='note'>Your browser then warns about the certificate, because the device uses its own. "
+      "Check you're on your home network and continue.</p>"
+      "</div><script>"
+      "function copyUri(b){var r=document.createRange();r.selectNodeContents(document.getElementById('uri'));"
+      "var s=getSelection();s.removeAllRanges();s.addRange(r);var ok=false;"
+      "try{ok=document.execCommand('copy')}catch(e){}"
+      "b.textContent=ok?'Copied':'Selected, copy it now'}"
+      "</script></body></html>";
+
+  const int length = snprintf(webpage, sizeof(webpage), webpageTemplate, WEB_STYLE_LINK, callbackURIPlain,
+                              clientIdRefresh, callbackURI, scope);
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(webpage))
+  {
+    Serial.println("Setup page too long");
+    server.send(500, "text/plain", "Setup page too long");
+    return;
+  }
   server.send(200, "text/html", webpage);
 }
 
@@ -357,9 +414,11 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
   const String deviceIP = WiFi.localIP().toString();
   snprintf(callbackURI, sizeof(callbackURI), "https%%3A%%2F%%2F%s%%2Fcallback%%2F",
            deviceIP.c_str());
+  snprintf(callbackURIPlain, sizeof(callbackURIPlain), "https://%s/callback/", deviceIP.c_str());
   Serial.printf("Spotify Redirect URI: https://%s/callback/\n", deviceIP.c_str());
 
   server.on("/", handleRoot);
+  addWebStyleRoutes(server);
   server.onNotFound(handleNotFound);
   server.begin();
 
@@ -373,6 +432,14 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
 
   while(!haveRefreshToken){
     server.handleClient();
+    serviceHttpsCallback();
+    delay(1);
+  }
+
+  // Let the browser load the result page's stylesheet and font
+  const unsigned long loggedInAt = millis();
+  while (millis() - loggedInAt < 5000)
+  {
     serviceHttpsCallback();
     delay(1);
   }

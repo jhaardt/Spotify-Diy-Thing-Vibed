@@ -123,11 +123,8 @@ unsigned long wifiReconnectInterval = 30000;      // How long to wait before for
 const unsigned long imageRetryMinDelay = 2000;
 const unsigned long imageRetryMaxDelay = 30000;
 
-#ifndef SCREENSAVER_DELAY_MS
-#define SCREENSAVER_DELAY_MS (6UL * 60UL * 1000UL) // build flag override for testing
-#endif
-const unsigned long screensaverDelay = SCREENSAVER_DELAY_MS; // Paused this long (no touch) -> screensaver
-unsigned long screensaverIdleSince = 0;                      // last time playing or touched (main loop only)
+// Paused this long (no touch) -> screensaver: screensaverDelayMs() in settings.h
+unsigned long screensaverIdleSince = 0; // last time playing or touched (main loop only)
 
 unsigned long delayBetweenProgressUpdates = 50;  // Progress bar refresh interval; the bar is drawn with sub-pixel
                                                  // precision and only redrawn when it actually moved
@@ -872,13 +869,25 @@ void updateProgressBar()
 }
 
 // ----------------------------------------------------------------------------
-// Screensaver: starts after screensaverDelay of pause / nothing playing without
+// Screensaver: starts after screensaverDelayMs() of pause / nothing playing without
 // a touch. A touch (handled by the display) or playback resuming wakes it.
 // ----------------------------------------------------------------------------
 
 void noteUserActivity()
 {
   screensaverIdleSince = millis();
+}
+
+// After the display redrew the player screen from saved state (screensaver
+// or menu closed): put back the play/pause overlay and progress bar.
+void restorePlaybackOverlay()
+{
+  sp_Display->setPlaybackPaused(!currentPlaybackIsPlaying);
+  if (songDuration > 0)
+  {
+    sp_Display->displayTrackProgress(currentProgressMs(), songDuration);
+  }
+  requestSpotifyUpdate();
 }
 
 void wakeScreensaver()
@@ -891,12 +900,7 @@ void wakeScreensaver()
 
   slowPolling = false;
   sp_Display->stopScreensaver(); // redraws cover, text and buttons
-  sp_Display->setPlaybackPaused(!currentPlaybackIsPlaying);
-  if (songDuration > 0)
-  {
-    sp_Display->displayTrackProgress(currentProgressMs(), songDuration);
-  }
-  requestSpotifyUpdate();
+  restorePlaybackOverlay();
 }
 
 void updateScreensaver()
@@ -907,7 +911,13 @@ void updateScreensaver()
     return;
   }
 
-  if (!sp_Display->isScreensaverActive() && timeReached(screensaverIdleSince + screensaverDelay))
+  if (sp_Display->isMenuActive() || !userSettings.screensaverEnabled)
+  {
+    screensaverIdleSince = millis(); // count the delay from when the menu closes / it is enabled
+    return;
+  }
+
+  if (!sp_Display->isScreensaverActive() && timeReached(screensaverIdleSince + screensaverDelayMs()))
   {
     Serial.println("Paused for a while, starting screensaver");
     sp_Display->startScreensaver();

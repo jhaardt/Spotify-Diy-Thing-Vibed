@@ -226,7 +226,7 @@ private:
   int linkCount = 0;
 
   // Columns pushed per band last frame (prevRight < 0: band was all black)
-  static const int MAX_BANDS = 240 / 10 + 1;
+  static const int MAX_BANDS = 320 / 10 + 1; // tallest screen (portrait) in the smallest band height
   int16_t prevLeft[MAX_BANDS];
   int16_t prevRight[MAX_BANDS];
 

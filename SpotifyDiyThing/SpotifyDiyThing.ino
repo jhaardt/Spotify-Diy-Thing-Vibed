@@ -85,6 +85,8 @@ YieldingClient spotifyNet(client); // what SpotifyArduino talks through (see yie
 
 #include "coverArchive.h"
 
+#include "settings.h"
+
 #include "spotifyLogic.h"
 
 #include "configFile.h"
@@ -120,7 +122,15 @@ void setup()
 {
   Serial.begin(115200);
 
+  // Set by the settings menu (BOOT button) before it restarted the device
+  BootAction bootAction = takeBootAction();
+
   bool forceConfig = false;
+  if (bootAction == BOOT_ACTION_WIFI_SETUP)
+  {
+    Serial.println(F("WiFi setup requested from the menu"));
+    forceConfig = true;
+  }
 
   drd = new DoubleResetDetector(DRD_TIMEOUT, DRD_ADDRESS);
   if (drd->detectDoubleReset())
@@ -145,6 +155,11 @@ void setup()
   }
   Serial.println("\r\nInitialisation done.");
 
+  loadUserSettings();
+#if defined YELLOW_DISPLAY
+  cyd.setUserRotation(userSettings.rotation);
+#endif
+
   refreshToken[0] = '\0';
   if (!fetchConfigFile(refreshToken, clientId, clientSecret))
   {
@@ -160,19 +175,12 @@ void setup()
 
   spotifySetup(spotifyDisplay, clientId, clientSecret);
 
-#if defined YELLOW_DISPLAY
-
-  pinMode(0, INPUT); // has an internal pullup
-  bool forceRefreshToken = digitalRead(0) == LOW;
+  // Log in again: requested from the settings menu (BOOT button)
+  bool forceRefreshToken = bootAction == BOOT_ACTION_SPOTIFY_LOGIN;
   if (forceRefreshToken)
   {
-    Serial.println("GPIO 0 is low, forcing refreshToken");
+    Serial.println("Spotify login requested from the menu");
   }
-
-#else
-  bool forceRefreshToken = false;
-
-#endif
 
   // Check if we have a refresh Token
   if (forceRefreshToken || refreshToken[0] == '\0')

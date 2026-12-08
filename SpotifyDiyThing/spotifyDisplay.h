@@ -100,6 +100,10 @@ class SpotifyDisplay {
     virtual void stopScreensaver() {}
     virtual bool isScreensaverActive() { return false; }
 
+    // Settings menu (CYD: BOOT button). Like the screensaver, drawing calls
+    // only update state while it is open. Optional.
+    virtual bool isMenuActive() { return false; }
+
     bool setAlbumArtUrl(const char* albumArtUrl){
       if (albumArtUrl == NULL)
       {

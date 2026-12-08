@@ -31,13 +31,14 @@ const uint16_t UI_TRACK = RGB565(48, 48, 48);     // empty part of the progress 
 const uint16_t UI_MUTED = RGB565(150, 146, 138);  // secondary text
 const uint16_t UI_GREEN = RGB565(30, 215, 96);    // pressed skip buttons (Spotify green)
 
-// Layout (320 x 240, landscape)
-const int UI_BUTTON_Y = 75;
-const int UI_BUTTON_LEFT_X = 40;
-const int UI_BUTTON_RIGHT_X = 280;
+// Layout constants shared by both orientations; the rest is in applyRotation
 const int UI_BAR_X = 20;
-const int UI_BAR_Y = 156;
 const int UI_BAR_H = 16;
+
+// Settings menu (BOOT button)
+const int BOOT_BUTTON_PIN = 0;
+const unsigned long BOOT_BUTTON_DEBOUNCE = 150;
+const int MENU_TOP = 48;                         // rows start below the title
 const int BAR_SUBPIXELS = 16; // progress bar fill end resolution: 1/16 pixel, anti-aliased
 
 // -------------------------------
@@ -76,10 +77,11 @@ void drawIcon(int centerX, int centerY, bool withDisc, uint16_t discColor, const
 }
 
 // Draws a string in one of the Jost fonts. Top-left datum unless told otherwise.
-void drawUiText(const uint8_t *font, const String &text, int x, int y, uint16_t color, uint8_t datum = TL_DATUM)
+void drawUiText(const uint8_t *font, const String &text, int x, int y, uint16_t color, uint8_t datum = TL_DATUM,
+                uint16_t background = UI_INK)
 {
   tft.loadFont(font);
-  tft.setTextColor(color, UI_INK);
+  tft.setTextColor(color, background);
   tft.setTextDatum(datum);
   tft.drawString(text, x, y);
   tft.setTextDatum(TL_DATUM);
@@ -133,6 +135,61 @@ int32_t mySeek(JPEGFILE *handle, int32_t position)
 #include "screensaver.h" // decodes album covers with jpeg and the file callbacks above
 Screensaver screensaver(tft);
 
+// Player layout for one orientation. Landscape (rotation 1, 3) is the
+// original 320 x 240 layout; portrait (0, 2) stacks cover, buttons, bar and
+// text in 240 x 320. The cover is centred at the top in both.
+struct PlayerLayout
+{
+  int width;
+  int height;
+  int buttonY;
+  int buttonLeftX;
+  int buttonRightX;
+  int barY;
+  int controlsMaxY; // touch: controls above, progress bar below
+  int textMinY;     // touch: text area from here
+  int coverBottom;  // touch (portrait): play/pause above
+  int lineY[3];     // title, artist, album
+};
+
+const PlayerLayout LANDSCAPE_LAYOUT = {320, 240, 75, 40, 280, 156, 155, 175, 150, {176, 199, 217}};
+const PlayerLayout PORTRAIT_LAYOUT = {240, 320, 184, 60, 180, 214, 208, 234, 160, {240, 263, 281}};
+
+// Order of the previews on the menu's rotation page: each one turned 90
+// degrees further than the one before
+const uint8_t ROTATION_CHOICES[4] = {1, 2, 3, 0};
+
+const PlayerLayout &layoutForRotation(uint8_t rotation)
+{
+  return (rotation % 2) == 0 ? PORTRAIT_LAYOUT : LANDSCAPE_LAYOUT;
+}
+
+// Maps a point between the coordinate systems of two rotations, through the
+// physical panel (240 x 320 native, ILI9341 MADCTL as set by TFT_eSPI:
+// 0 = MX, 1 = MV, 2 = MY, 3 = MX|MY|MV). Used to draw what a rotation will
+// look like on the screen as it is held now.
+void rotationPointToPanel(uint8_t rotation, int x, int y, int &px, int &py)
+{
+  switch (rotation % 4)
+  {
+  case 0: px = 239 - x; py = y; break;
+  case 1: px = y; py = x; break;
+  case 2: px = x; py = 319 - y; break;
+  default: px = 239 - y; py = 319 - x; break;
+  }
+}
+
+void panelPointToRotation(uint8_t rotation, int px, int py, int &x, int &y)
+{
+  switch (rotation % 4)
+  {
+  case 0: x = 239 - px; y = py; break;
+  case 1: x = py; y = px; break;
+  case 2: x = px; y = 319 - py; break;
+  default: x = 319 - py; y = 239 - px; break;
+  }
+}
+
 class CheapYellowDisplay : public SpotifyDisplay
 {
 public:
@@ -142,23 +199,34 @@ public:
     spotify_display = spotifyObj;
 
     touchSetup(spotifyObj);
+    pinMode(BOOT_BUTTON_PIN, INPUT); // settings menu button; the board has a pull-up
 
     Serial.println("cyd display setup");
-    setWidth(320);
-    setHeight(240);
 
     setImageHeight(150);
     setImageWidth(150);
 
     // Start the tft display and set it to black
     tft.init();
-    tft.setRotation(1);
+    applyRotation(userRotation);
     tft.fillScreen(UI_INK);
     tft.setTextColor(UI_PAPER, UI_INK);
   }
 
+  // Orientation from the saved settings (0..3, TFT_eSPI rotation numbers).
+  // Setup screens still use landscape (see drawSetupScreen).
+  void setUserRotation(uint8_t rotation)
+  {
+    userRotation = rotation % 4;
+    applyRotation(userRotation);
+  }
+
   void showDefaultScreen()
   {
+    if (currentRotation != userRotation)
+    {
+      applyRotation(userRotation);
+    }
     lastBarXWidth = -1;
     tft.fillScreen(UI_INK);
 
@@ -167,7 +235,7 @@ public:
 
   void displayTrackProgress(long progress, long duration)
   {
-    if (duration <= 0 || screensaverActive)
+    if (duration <= 0 || playerHidden())
     {
       return;
     }
@@ -197,16 +265,16 @@ public:
     // No memory for the buffer: draw the bar without the time, only the changed part
     if (lastBarXWidth < 0)
     {
-      tft.fillRect(UI_BAR_X, UI_BAR_Y, barWidth, UI_BAR_H, UI_TRACK);
+      tft.fillRect(UI_BAR_X, barY, barWidth, UI_BAR_H, UI_TRACK);
       lastBarXWidth = 0;
     }
     if (barXWidth > lastBarXWidth)
     {
-      tft.fillRect(UI_BAR_X + lastBarXWidth, UI_BAR_Y, barXWidth - lastBarXWidth, UI_BAR_H, UI_PAPER);
+      tft.fillRect(UI_BAR_X + lastBarXWidth, barY, barXWidth - lastBarXWidth, UI_BAR_H, UI_PAPER);
     }
     else if (barXWidth < lastBarXWidth)
     {
-      tft.fillRect(UI_BAR_X + barXWidth, UI_BAR_Y, lastBarXWidth - barXWidth, UI_BAR_H, UI_TRACK);
+      tft.fillRect(UI_BAR_X + barXWidth, barY, lastBarXWidth - barXWidth, UI_BAR_H, UI_TRACK);
     }
     lastBarXWidth = barXWidth;
   }
@@ -229,9 +297,9 @@ public:
     setLine(1, artistName);
     setLine(2, albumName);
 
-    if (screensaverActive)
+    if (playerHidden())
     {
-      return; // drawn when the screensaver ends
+      return; // drawn when the screensaver / menu ends
     }
 
     tft.fillRect(0, lines[0].y, screenWidth, screenHeight - lines[0].y, UI_INK);
@@ -243,6 +311,27 @@ public:
 
   void checkForInput()
   {
+    bool bootPressed = pollBootButton();
+
+    if (menuActive)
+    {
+      if (bootPressed)
+      {
+        closeMenu();
+      }
+      else
+      {
+        updateMenu();
+      }
+      return;
+    }
+
+    if (bootPressed)
+    {
+      openMenu();
+      return;
+    }
+
     if (screensaverActive)
     {
       // Any touch wakes it; the touch itself doesn't press anything
@@ -282,7 +371,7 @@ public:
 
     int imagePosition = screenCenterX - (imageWidth / 2);
     if (millis() > touchScreenCoolDownTime &&
-        handleTouched(imagePosition, 0, imageWidth, imageHeight, albumDisplayed))
+        handleTouched(touchZones, imagePosition, 0, imageWidth, imageHeight, albumDisplayed))
     {
       noteUserActivity();
       if (textAreaTouched)
@@ -311,7 +400,7 @@ public:
   // Image Related
   void clearImage()
   {
-    if (!screensaverActive)
+    if (!playerHidden())
     {
       int imagePosition = screenCenterX - (imageWidth / 2);
       tft.fillRect(imagePosition, 0, imageWidth + 2, imageHeight, UI_INK);
@@ -359,9 +448,9 @@ public:
       return 0;
     }
 
-    if (screensaverActive)
+    if (playerHidden())
     {
-      // Drawn when the screensaver ends
+      // Drawn when the screensaver / menu ends
       if (!SPIFFS.exists(ALBUM_ART))
       {
         return 0;
@@ -382,9 +471,9 @@ public:
 
   void setPlaybackPaused(bool paused)
   {
-    if (screensaverActive)
+    if (playerHidden())
     {
-      return; // wakeScreensaver applies the current state
+      return; // restorePlaybackOverlay applies the current state
     }
 
     if (coverFlashActive)
@@ -474,6 +563,61 @@ public:
     screensaverActive = false;
     waitForTouchRelease = true;
 
+    redrawPlayerScreen();
+  }
+
+  bool isScreensaverActive()
+  {
+    return screensaverActive;
+  }
+
+  bool isMenuActive()
+  {
+    return menuActive;
+  }
+
+private:
+  bool screensaverActive = false;
+  bool menuActive = false;
+  bool waitForTouchRelease = false; // the waking touch must end before taps count
+
+  // Orientation and layout (see applyRotation)
+  uint8_t userRotation = 1;    // from the settings
+  uint8_t currentRotation = 1; // differs from userRotation on setup screens in portrait
+  int buttonY = 75;
+  int buttonLeftX = 40;
+  int buttonRightX = 280;
+  int barY = 156;
+  TouchZones touchZones;
+
+  // BOOT button
+  bool bootButtonDown = false;
+  unsigned long bootButtonChangedAt = 0;
+
+  // Settings menu: 4 tiles, each opening a page
+  enum MenuPage
+  {
+    MENU_PAGE_MAIN,
+    MENU_PAGE_SPOTIFY,     // restart into the Spotify login
+    MENU_PAGE_WIFI,        // restart into the WiFi setup page
+    MENU_PAGE_ROTATION,    // 4 previews to pick the orientation from
+    MENU_PAGE_SCREENSAVER, // on/off and the delay (- value +)
+    MENU_PAGE_COUNT
+  };
+  MenuPage menuPage = MENU_PAGE_MAIN;
+  bool settingsChanged = false;
+
+  // Nothing of the player screen may be drawn (state is still kept)
+  bool playerHidden()
+  {
+    return screensaverActive || menuActive;
+  }
+
+  // Draws the whole player screen from saved state: buttons, cover, text.
+  // The caller then restores the play/pause overlay and progress bar
+  // (restorePlaybackOverlay in spotifyLogic.h).
+  void redrawPlayerScreen()
+  {
     showDefaultScreen();
     playbackPausedOverlayVisible = false;
     pauseOverlayBackup.invalidate();
@@ -488,14 +632,529 @@ public:
     }
   }
 
-  bool isScreensaverActive()
+  // Sets display + touch rotation and the layout for it (see PlayerLayout).
+  // Callers redraw the screen afterwards.
+  void applyRotation(uint8_t rotation)
   {
-    return screensaverActive;
+    currentRotation = rotation % 4;
+    tft.setRotation(currentRotation);
+    ts.setRotation(currentRotation);
+
+    const PlayerLayout &layout = layoutForRotation(currentRotation);
+    setWidth(layout.width);
+    setHeight(layout.height);
+    buttonY = layout.buttonY;
+    buttonLeftX = layout.buttonLeftX;
+    buttonRightX = layout.buttonRightX;
+    barY = layout.barY;
+    touchZones.portrait = (currentRotation % 2) == 0;
+    touchZones.controlsMaxY = layout.controlsMaxY;
+    touchZones.textMinY = layout.textMinY;
+    touchZones.coverBottom = layout.coverBottom;
+    touchZones.width = layout.width;
+
+    // The bar buffer is as wide as the bar; texts are fitted to the width
+    if (progressSprite.created())
+    {
+      progressSprite.unloadFont();
+      progressSprite.deleteSprite();
+    }
+    lastBarXWidth = -1;
+    stopTextScroll();
+    for (int i = 0; i < NUM_LINES; i++)
+    {
+      lines[i].y = layout.lineY[i];
+      setLine(i, lines[i].full);
+    }
+    pauseOverlayBackup.invalidate();
   }
 
-private:
-  bool screensaverActive = false;
-  bool waitForTouchRelease = false; // the waking touch must end before taps count
+  // ---- BOOT button ----
+
+  // True once per press (debounced). GPIO0 has a pull-up: pressed = LOW.
+  bool pollBootButton()
+  {
+    bool down = digitalRead(BOOT_BUTTON_PIN) == LOW;
+    if (down == bootButtonDown || millis() - bootButtonChangedAt < BOOT_BUTTON_DEBOUNCE)
+    {
+      return false;
+    }
+    bootButtonDown = down;
+    bootButtonChangedAt = millis();
+    return down;
+  }
+
+  // ---- Settings menu ----
+
+  void openMenu()
+  {
+    if (screensaverActive)
+    {
+      screensaver.end();
+      screensaverActive = false;
+      slowPolling = false;
+    }
+    stopTextScroll();
+    coverFlashActive = false;
+    buttonHighlightActive = false;
+
+    menuActive = true;
+    menuPage = MENU_PAGE_MAIN;
+    settingsChanged = false;
+    waitForTouchRelease = ts.touched();
+    noteUserActivity();
+    Serial.println("Settings menu opened");
+    drawMenu();
+  }
+
+  void closeMenu()
+  {
+    if (settingsChanged)
+    {
+      saveUserSettings();
+    }
+    menuActive = false;
+    waitForTouchRelease = ts.touched();
+    noteUserActivity();
+    redrawPlayerScreen();
+    restorePlaybackOverlay();
+  }
+
+  void updateMenu()
+  {
+    // One action per touch
+    if (waitForTouchRelease)
+    {
+      if (ts.touched())
+      {
+        return;
+      }
+      waitForTouchRelease = false;
+    }
+    if (!ts.touched())
+    {
+      return;
+    }
+
+    CYD28_TS_Point p = ts.getPointScaled();
+    waitForTouchRelease = true;
+    handleMenuTap(p.x, p.y);
+  }
+
+  void showMenuPage(MenuPage page)
+  {
+    menuPage = page;
+    drawMenu();
+  }
+
+  void handleMenuTap(int x, int y)
+  {
+    // The whole title bar is the "Back" / "Close" button
+    if (y < MENU_TOP)
+    {
+      if (menuPage == MENU_PAGE_MAIN)
+      {
+        closeMenu();
+      }
+      else
+      {
+        showMenuPage(MENU_PAGE_MAIN);
+      }
+      return;
+    }
+
+    switch (menuPage)
+    {
+    case MENU_PAGE_MAIN:
+    {
+      int cell = menuGridCellAt(x, y);
+      if (cell >= 0)
+      {
+        showMenuPage((MenuPage)(MENU_PAGE_SPOTIFY + cell));
+      }
+      break;
+    }
+
+    case MENU_PAGE_SPOTIFY:
+    case MENU_PAGE_WIFI:
+    {
+      int bx, by, bw, bh;
+      actionButtonRect(bx, by, bw, bh);
+      if (y >= by - 8 && y < by + bh + 8)
+      {
+        runRestartAction(menuPage == MENU_PAGE_SPOTIFY ? BOOT_ACTION_SPOTIFY_LOGIN : BOOT_ACTION_WIFI_SETUP);
+      }
+      break;
+    }
+
+    case MENU_PAGE_ROTATION:
+    {
+      int cell = menuGridCellAt(x, y);
+      if (cell >= 0)
+      {
+        chooseRotation(ROTATION_CHOICES[cell]);
+      }
+      break;
+    }
+
+    case MENU_PAGE_SCREENSAVER:
+      if (y < screensaverToggleBottom() + 4)
+      {
+        userSettings.screensaverEnabled = !userSettings.screensaverEnabled;
+        settingsChanged = true;
+        drawScreensaverControls();
+      }
+      else if (userSettings.screensaverEnabled)
+      {
+        if (x < screenCenterX - 50)
+        {
+          stepScreensaverDelay(-1);
+        }
+        else if (x > screenCenterX + 50)
+        {
+          stepScreensaverDelay(1);
+        }
+      }
+      break;
+
+    default:
+      break;
+    }
+  }
+
+  void chooseRotation(uint8_t rotation)
+  {
+    if (rotation != userSettings.rotation)
+    {
+      userSettings.rotation = rotation;
+      userRotation = rotation;
+      settingsChanged = true;
+      applyRotation(rotation);
+    }
+    showMenuPage(MENU_PAGE_MAIN); // in the new orientation
+  }
+
+  void runRestartAction(BootAction action)
+  {
+    if (settingsChanged)
+    {
+      saveUserSettings();
+    }
+    drawSetupScreen("Restarting");
+    drawUiText(FONT_BODY, action == BOOT_ACTION_SPOTIFY_LOGIN ? "Starting the Spotify login..." : "Starting WiFi setup...",
+               16, 52, UI_PAPER);
+    restartWithBootAction(action);
+  }
+
+  static const char *rotationName(uint8_t rotation)
+  {
+    switch (rotation)
+    {
+    case 1:
+      return "Landscape";
+    case 2:
+      return "Portrait";
+    case 3:
+      return "Landscape 180\xC2\xB0";
+    default:
+      return "Portrait 180\xC2\xB0";
+    }
+  }
+
+  // Title with the red accent and a "Back" / "Close" pill on the right.
+  // Tapping anywhere in the title bar triggers it.
+  void drawMenuTitle(const char *title, const char *backLabel)
+  {
+    tft.fillScreen(UI_INK);
+    drawUiText(FONT_TITLE, title, 16, 12, UI_PAPER);
+    tft.fillRect(16, 38, 40, 4, UI_RED);
+    tft.fillSmoothRoundRect(screenWidth - 88, 6, 80, 34, 17, UI_TRACK, UI_INK);
+    drawUiText(FONT_BODY, backLabel, screenWidth - 48, 23, UI_PAPER, MC_DATUM, UI_TRACK);
+  }
+
+  void drawMenu()
+  {
+    lastBarXWidth = -1;
+    switch (menuPage)
+    {
+    case MENU_PAGE_SPOTIFY:
+      drawActionPage("Spotify", "Log in to Spotify again,", "e.g. to use another account.", "Log in again");
+      break;
+    case MENU_PAGE_WIFI:
+      drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Open WiFi setup");
+      break;
+    case MENU_PAGE_ROTATION:
+      drawRotationPage();
+      break;
+    case MENU_PAGE_SCREENSAVER:
+      drawMenuTitle("Screensaver", "Back");
+      drawScreensaverControls();
+      break;
+    default:
+      drawMainPage();
+      break;
+    }
+  }
+
+  // ---- Main page: one big tile per page ----
+
+  void drawMainPage()
+  {
+    drawMenuTitle("Settings", "Close");
+
+    char screensaverValue[20];
+    if (userSettings.screensaverEnabled)
+    {
+      char value[4];
+      const char *unit;
+      formatScreensaverDelay(userSettings.screensaverSeconds, value, sizeof(value), unit);
+      snprintf(screensaverValue, sizeof(screensaverValue), "On, %s %s", value, unit);
+    }
+    else
+    {
+      snprintf(screensaverValue, sizeof(screensaverValue), "Off");
+    }
+
+    const char *titles[4] = {"Spotify", "WiFi", "Screen", "Screensaver"};
+    const char *values[4] = {"Log in again", "Setup page", rotationName(userSettings.rotation), screensaverValue};
+    for (int cell = 0; cell < 4; cell++)
+    {
+      int x, y, w, h;
+      menuGridCell(cell, x, y, w, h);
+      tft.fillSmoothRoundRect(x + 4, y + 4, w - 8, h - 8, 10, UI_TRACK, UI_INK);
+      int midY = y + h / 2;
+      drawUiText(FONT_TITLE, titles[cell], x + w / 2, midY - 10, UI_PAPER, MC_DATUM, UI_TRACK);
+      drawUiText(FONT_BODY, values[cell], x + w / 2, midY + 14, UI_YELLOW, MC_DATUM, UI_TRACK);
+    }
+  }
+
+  // ---- Spotify / WiFi pages: explanation and one big button ----
+
+  void actionButtonRect(int &x, int &y, int &w, int &h)
+  {
+    x = 16;
+    w = screenWidth - 32;
+    h = 60;
+    y = screenHeight - h - 24;
+  }
+
+  void drawActionPage(const char *title, const char *line1, const char *line2, const char *buttonLabel)
+  {
+    drawMenuTitle(title, "Back");
+    drawUiText(FONT_BODY, line1, 16, MENU_TOP + 14, UI_PAPER);
+    drawUiText(FONT_BODY, line2, 16, MENU_TOP + 34, UI_PAPER);
+    drawUiText(FONT_BODY, "The device restarts.", 16, MENU_TOP + 62, UI_MUTED);
+
+    int x, y, w, h;
+    actionButtonRect(x, y, w, h);
+    tft.fillSmoothRoundRect(x, y, w, h, 12, UI_YELLOW, UI_INK);
+    drawUiText(FONT_TITLE, buttonLabel, x + w / 2, y + h / 2, UI_INK, MC_DATUM, UI_YELLOW);
+  }
+
+  // ---- Grids: main page tiles and rotation previews ----
+
+  void menuGridSize(int &columns, int &rows)
+  {
+    bool portrait = screenHeight > screenWidth;
+    if (menuPage == MENU_PAGE_MAIN && portrait)
+    {
+      columns = 1; // full-width tiles, so "Screensaver" fits
+      rows = 4;
+    }
+    else
+    {
+      columns = 2;
+      rows = 2;
+    }
+  }
+
+  void menuGridCell(int cell, int &x, int &y, int &w, int &h)
+  {
+    int columns, rows;
+    menuGridSize(columns, rows);
+    w = (screenWidth - 16) / columns;
+    h = (screenHeight - MENU_TOP - 4) / rows;
+    x = 8 + (cell % columns) * w;
+    y = MENU_TOP + (cell / columns) * h;
+  }
+
+  int menuGridCellAt(int px, int py)
+  {
+    int columns, rows;
+    menuGridSize(columns, rows);
+    for (int cell = 0; cell < columns * rows; cell++)
+    {
+      int x, y, w, h;
+      menuGridCell(cell, x, y, w, h);
+      if (px >= x && px < x + w && py >= y && py < y + h)
+      {
+        return cell;
+      }
+    }
+    return -1;
+  }
+
+  // ---- Screensaver page: on/off button, then - delay + ----
+
+  // Under a minute in seconds, otherwise in whole minutes
+  static void formatScreensaverDelay(unsigned seconds, char *value, size_t valueSize, const char *&unit)
+  {
+    if (seconds < 60)
+    {
+      snprintf(value, valueSize, "%u", seconds);
+      unit = "sec";
+    }
+    else
+    {
+      snprintf(value, valueSize, "%u", seconds / 60);
+      unit = "min";
+    }
+  }
+
+  int screensaverDelayStep()
+  {
+    for (int i = 0; i < SCREENSAVER_DELAY_STEP_COUNT; i++)
+    {
+      if (SCREENSAVER_DELAY_STEPS[i] == userSettings.screensaverSeconds)
+      {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  // Applied right away; saved when the menu closes
+  void stepScreensaverDelay(int direction)
+  {
+    int step = constrain(screensaverDelayStep() + direction, 0, SCREENSAVER_DELAY_STEP_COUNT - 1);
+    if (SCREENSAVER_DELAY_STEPS[step] == userSettings.screensaverSeconds)
+    {
+      return; // already at the end
+    }
+    userSettings.screensaverSeconds = SCREENSAVER_DELAY_STEPS[step];
+    settingsChanged = true;
+    drawScreensaverControls();
+  }
+
+  int screensaverToggleBottom()
+  {
+    return MENU_TOP + 4 + 50;
+  }
+
+  void drawScreensaverControls()
+  {
+    bool enabled = userSettings.screensaverEnabled;
+    tft.fillRect(0, MENU_TOP, screenWidth, screenHeight - MENU_TOP, UI_INK);
+
+    // On / off: the whole bar is the button
+    int toggleTop = MENU_TOP + 4;
+    int toggleBottom = screensaverToggleBottom();
+    tft.fillSmoothRoundRect(16, toggleTop, screenWidth - 32, toggleBottom - toggleTop, 12, UI_TRACK, UI_INK);
+    int toggleMid = (toggleTop + toggleBottom) / 2;
+    drawUiText(FONT_TITLE, "Screensaver", 30, toggleMid, UI_PAPER, ML_DATUM, UI_TRACK);
+    drawUiText(FONT_TITLE, enabled ? "On" : "Off", screenWidth - 30, toggleMid, enabled ? UI_YELLOW : UI_MUTED,
+               MR_DATUM, UI_TRACK);
+
+    // -  6  +   with "Start after" above and "min" / "sec" below. Greyed out
+    // when off; - and + grey out at the ends.
+    uint16_t labelColor = enabled ? UI_PAPER : UI_MUTED;
+    drawUiText(FONT_BODY, "Start after", screenCenterX, toggleBottom + 8, labelColor, TC_DATUM);
+
+    int centerY = toggleBottom + (screenHeight - toggleBottom) / 2 - 2;
+    int buttonOffset = screenWidth > screenHeight ? 105 : 80;
+    int step = screensaverDelayStep();
+    const int buttonX[2] = {screenCenterX - buttonOffset, screenCenterX + buttonOffset};
+    const char *symbols[2] = {"-", "+"};
+    const bool active[2] = {enabled && step > 0, enabled && step < SCREENSAVER_DELAY_STEP_COUNT - 1};
+    for (int i = 0; i < 2; i++)
+    {
+      tft.fillSmoothCircle(buttonX[i], centerY, 28, UI_TRACK, UI_INK);
+      drawUiText(FONT_BIG, symbols[i], buttonX[i], centerY + 2, active[i] ? UI_PAPER : UI_MUTED, MC_DATUM, UI_TRACK);
+    }
+
+    char value[4];
+    const char *unit;
+    formatScreensaverDelay(userSettings.screensaverSeconds, value, sizeof(value), unit);
+    drawUiText(FONT_BIG, value, screenCenterX, centerY, enabled ? UI_YELLOW : UI_MUTED, MC_DATUM);
+    drawUiText(FONT_BODY, unit, screenCenterX, centerY + 40, labelColor, TC_DATUM);
+  }
+
+  void drawRotationPage()
+  {
+    drawMenuTitle("Screen", "Back");
+    for (int cell = 0; cell < 4; cell++)
+    {
+      int x, y, w, h;
+      menuGridCell(cell, x, y, w, h);
+      uint8_t rotation = ROTATION_CHOICES[cell];
+      bool selected = rotation == userSettings.rotation;
+
+      // The preview has the shape of the screen as it is held now; the
+      // label goes below it
+      const int labelH = 20;
+      float scale = min((float)(w - 12) / screenWidth, (float)(h - labelH - 8) / screenHeight);
+      int previewW = (int)(screenWidth * scale);
+      int previewH = (int)(screenHeight * scale);
+      int previewX = x + (w - previewW) / 2;
+      int previewY = y + 4;
+
+      drawRotationPreview(rotation, previewX, previewY, scale);
+      uint16_t frame = selected ? UI_YELLOW : UI_MUTED;
+      tft.drawRect(previewX - 1, previewY - 1, previewW + 2, previewH + 2, frame);
+      if (selected)
+      {
+        tft.drawRect(previewX - 2, previewY - 2, previewW + 4, previewH + 4, frame);
+      }
+      drawUiText(FONT_BODY, rotationName(rotation), x + w / 2, previewY + previewH + 4, selected ? UI_YELLOW : UI_PAPER,
+                 TC_DATUM);
+    }
+  }
+
+  // Fills a rectangle given in the coordinates of `rotation` (full size) as
+  // it would appear on the screen now, scaled into a preview at originX/Y.
+  void fillPreviewRect(uint8_t rotation, int rx, int ry, int rw, int rh, int originX, int originY, float scale,
+                       uint16_t color)
+  {
+    int px0, py0, px1, py1, x0, y0, x1, y1;
+    rotationPointToPanel(rotation, rx, ry, px0, py0);
+    rotationPointToPanel(rotation, rx + rw - 1, ry + rh - 1, px1, py1);
+    panelPointToRotation(currentRotation, px0, py0, x0, y0);
+    panelPointToRotation(currentRotation, px1, py1, x1, y1);
+    int left = min(x0, x1);
+    int top = min(y0, y1);
+    int right = max(x0, x1) + 1;
+    int bottom = max(y0, y1) + 1;
+    int sx = originX + (int)(left * scale);
+    int sy = originY + (int)(top * scale);
+    int sw = max(1, (int)(right * scale) - (int)(left * scale));
+    int sh = max(1, (int)(bottom * scale) - (int)(top * scale));
+    tft.fillRect(sx, sy, sw, sh, color);
+  }
+
+  // A miniature of the player screen in `rotation`: cover, skip buttons,
+  // progress bar and three text lines
+  void drawRotationPreview(uint8_t rotation, int originX, int originY, float scale)
+  {
+    const PlayerLayout &l = layoutForRotation(rotation);
+    fillPreviewRect(rotation, 0, 0, l.width, l.height, originX, originY, scale, UI_INK);
+
+    fillPreviewRect(rotation, l.width / 2 - 75, 0, 150, 150, originX, originY, scale, UI_MUTED); // cover
+    fillPreviewRect(rotation, l.buttonLeftX - 12, l.buttonY - 12, 24, 24, originX, originY, scale, UI_PAPER);
+    fillPreviewRect(rotation, l.buttonRightX - 12, l.buttonY - 12, 24, 24, originX, originY, scale, UI_PAPER);
+
+    int barW = l.width - 2 * UI_BAR_X;
+    fillPreviewRect(rotation, UI_BAR_X, l.barY, barW, UI_BAR_H, originX, originY, scale, UI_TRACK);
+    fillPreviewRect(rotation, UI_BAR_X, l.barY, barW * 2 / 5, UI_BAR_H, originX, originY, scale, UI_PAPER);
+
+    const int lineWidths[3] = {l.width * 3 / 5, l.width * 2 / 5, l.width / 3};
+    const int lineHeights[3] = {17, 13, 13};
+    const uint16_t lineColors[3] = {UI_PAPER, UI_PAPER, UI_MUTED};
+    for (int i = 0; i < 3; i++)
+    {
+      fillPreviewRect(rotation, (l.width - lineWidths[i]) / 2, l.lineY[i] + 3, lineWidths[i], lineHeights[i], originX,
+                      originY, scale, lineColors[i]);
+    }
+  }
 
   unsigned long touchScreenCoolDownInterval = 200; // How long after a touch press do we accept another (0.2 seconds)
   unsigned long touchScreenCoolDownTime = 0;       // time when cool down has expired
@@ -555,8 +1214,14 @@ private:
            pauseOverlayBackup.w == UI_ICON_SIZE && pauseOverlayBackup.h == UI_ICON_SIZE;
   }
 
+  // Setup screens are laid out for landscape; in portrait they turn by 90
+  // degrees. showDefaultScreen switches back.
   void drawSetupScreen(const char *heading)
   {
+    if (currentRotation % 2 == 0)
+    {
+      applyRotation(currentRotation == 0 ? 1 : 3);
+    }
     lastBarXWidth = -1;
     tft.fillScreen(UI_INK);
     drawUiText(FONT_TITLE, heading, 16, 12, UI_PAPER);
@@ -659,7 +1324,7 @@ private:
     }
     progressSprite.resetViewport();
 
-    progressSprite.pushSprite(UI_BAR_X, UI_BAR_Y);
+    progressSprite.pushSprite(UI_BAR_X, barY);
     return true;
   }
 
@@ -951,9 +1616,9 @@ private:
   // Previous / next: bare Spotify-style glyphs, no disc. Pressed = green.
   void drawTouchButtons(bool backStatus, bool forwardStatus)
   {
-    drawIcon(UI_BUTTON_LEFT_X, UI_BUTTON_Y, false, UI_INK, ICON_PREVIOUS,
+    drawIcon(buttonLeftX, buttonY, false, UI_INK, ICON_PREVIOUS,
              backStatus ? UI_GREEN : UI_PAPER, nullptr, UI_INK);
-    drawIcon(UI_BUTTON_RIGHT_X, UI_BUTTON_Y, false, UI_INK, ICON_NEXT,
+    drawIcon(buttonRightX, buttonY, false, UI_INK, ICON_NEXT,
              forwardStatus ? UI_GREEN : UI_PAPER, nullptr, UI_INK);
   }
 };

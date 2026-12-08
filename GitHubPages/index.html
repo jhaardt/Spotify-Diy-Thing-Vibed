@@ -90,6 +90,11 @@
       border-radius: 6px;
       background: var(--track);
     }
+    /* Second row: a landscape and a portrait photo of the same height,
+       side by side without cropping (columns in the ratio of their widths) */
+    .shots + .shots { margin-top: 16px; }
+    .shots.mixed { grid-template-columns: 800fr 281fr; }
+    .shots.mixed img { aspect-ratio: auto; height: auto; }
     .shots figcaption {
       margin-top: 8px;
       font-size: 13px;
@@ -227,7 +232,8 @@
 
     @media (max-width: 560px) {
       main { padding-top: 48px; }
-      .shots { grid-template-columns: 1fr; }
+      .shots, .shots.mixed { grid-template-columns: 1fr; }
+      .shots .tall img { max-width: 240px; margin: 0 auto; }
       .shops { grid-template-columns: 1fr; }
       .install { padding: 22px; }
     }
@@ -238,7 +244,7 @@
     <header>
       <h1>SPOTIFY DIY THING VIBED</h1>
       <p class="tagline">What's playing on Spotify, on a cheap ESP32 touch screen.</p>
-      <p class="features">Album art · title · artist · progress · touch controls · a screensaver while paused.</p>
+      <p class="features">Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.</p>
       <div class="rule" aria-hidden="true"><span></span><span></span><span></span></div>
     </header>
 
@@ -250,6 +256,16 @@
       <figure>
         <img src="images/screensaver.jpg" alt="Pause screensaver with drifting triangles and album covers">
         <figcaption>Screensaver</figcaption>
+      </figure>
+    </div>
+    <div class="shots mixed">
+      <figure>
+        <img src="images/settings.jpg" width="800" height="473" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver">
+        <figcaption>Settings menu</figcaption>
+      </figure>
+      <figure class="tall">
+        <img src="images/portrait.jpg" width="281" height="473" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info">
+        <figcaption>Portrait</figcaption>
       </figure>
     </div>
 

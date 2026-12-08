@@ -16,12 +16,21 @@ bool nextTrackStatus = false;
 bool albumCoverStatus = false;
 bool textAreaTouched = false;
 
-// Screen is split into vertical zones (320x240, rotation 1):
-//   y < CONTROLS_AREA_MAX_Y            : album art + prev/next controls
-//   CONTROLS_AREA_MAX_Y..TEXT_AREA_MIN_Y : progress bar (taps ignored)
-//   y >= TEXT_AREA_MIN_Y               : track info text (tap scrolls long lines)
-#define CONTROLS_AREA_MAX_Y 155
-#define TEXT_AREA_MIN_Y 175
+// Touch zones, set by the display for the current orientation:
+//   y < controlsMaxY             : album art (play/pause) + prev/next controls
+//   controlsMaxY..textMinY       : progress bar (taps ignored)
+//   y >= textMinY                : track info text (tap scrolls long lines)
+// Landscape: previous left of the cover, next right of it.
+// Portrait: the cover band (y < coverBottom) is play/pause; below it the
+// left half is previous and the right half next.
+struct TouchZones
+{
+  bool portrait = false;
+  int controlsMaxY = 155;
+  int textMinY = 175;
+  int coverBottom = 150;
+  int width = 320;
+};
 
 //SPIClass mySpi = SPIClass(HSPI);
 //
@@ -38,7 +47,7 @@ void touchSetup(SpotifyArduino *spotifyObj) {
   spotify_touch = spotifyObj;
 }
 
-bool handleTouched(int coverLeft, int coverTop, int coverWidth, int coverHeight, bool coverVisible) {
+bool handleTouched(const TouchZones &zones, int coverLeft, int coverTop, int coverWidth, int coverHeight, bool coverVisible) {
   previousTrackStatus = false;
   nextTrackStatus = false;
   albumCoverStatus = false;
@@ -47,13 +56,24 @@ bool handleTouched(int coverLeft, int coverTop, int coverWidth, int coverHeight,
   if (ts.touched()) {
     CYD28_TS_Point p = ts.getPointScaled();
 
-    if (p.y >= TEXT_AREA_MIN_Y) {
+    if (p.y >= zones.textMinY) {
       textAreaTouched = true;
       return true;
     }
 
-    if (p.y >= CONTROLS_AREA_MAX_Y) {
+    if (p.y >= zones.controlsMaxY) {
       return false;
+    }
+
+    if (zones.portrait) {
+      if (p.y < zones.coverBottom) {
+        albumCoverStatus = true;
+      } else if (p.x < zones.width / 2) {
+        previousTrackStatus = true;
+      } else {
+        nextTrackStatus = true;
+      }
+      return true;
     }
 
     if (coverVisible &&
