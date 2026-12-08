@@ -8,13 +8,13 @@ Album art · title · artist · progress · touch controls · three screensavers
 | :---: | :---: |
 | <img src="images/player.png" height="300" alt="Player screen in landscape with album art, progress bar and track info"> | <img src="images/portrait.png" height="300" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info"> |
 
-| Settings menu | Screensaver settings |
+| Settings menu | Screensaver: Shapes |
 | :---: | :---: |
-| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below](images/settings.png) | ![Screensaver settings: on/off switch, start delay, and the looks Shapes, Arcade, Memory, Random](images/screensaver-settings.png) |
+| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below](images/settings.png) | ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) |
 
-| Screensaver: Shapes | Screensaver: Arcade | Screensaver: Memory |
-| :---: | :---: | :---: |
-| ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) | ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
+| Screensaver: Arcade | Screensaver: Memory |
+| :---: | :---: |
+| ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
 <sub>Chrome or Edge on desktop</sub>
@@ -229,8 +229,6 @@ Press **BOOT**, or press **RST** twice within 10 seconds. The menu has 4 big til
 | **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
 | **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
 | **Screensaver** | The top row turns it **On** or **Off** (tap anywhere on it). Below that, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). The bar at the bottom picks the look: **Shapes** (drifting triangles and covers), **Arcade** (your covers march in formation and a cannon shoots them apart), **Memory** (a pairs game with your covers as cards) or **Random** (the default: one of the three, picked anew each time it starts). In portrait the four looks are in two lines. |
-
-<p align="center"><img src="images/screensaver-settings.png" width="480" alt="Screensaver page: On/Off row with a switch, - 6 min +, and the bar Shapes, Arcade, Memory, Random"></p>
 
 The settings are kept across restarts; erasing the device resets them.
 
