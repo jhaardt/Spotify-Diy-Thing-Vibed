@@ -358,20 +358,25 @@
     // two-transistor circuit; only one of them acts at a time.
     //  1. Press BOOT: DTR on for 400 ms while the firmware runs. It polls the
     //     button and logs "Settings menu opened". RTS stays off meanwhile:
-    //     a reset with IO0 low would start the flash mode.
-    //  2. No such line (menu was open and BOOT closed it, the device is still
-    //     starting, or older firmware): reset it twice; the double-reset
-    //     detector logs "Double reset detected" and opens the menu after start.
-    // Every setSignals() call changes one line only. Chrome turns both lines
-    // on when it opens the port, and a driver switching two lines at once
-    // passes through "RTS on, DTR off" for a moment: that is a reset, which
-    // made the BOOT press land while the board was restarting.
+    //     a reset with IO0 low would start the flash mode. Up to 4 presses,
+    //     1.5 s apart: if the menu was already open, the first one closes it.
+    //  2. No such line (older firmware, device stuck in setup): reset it
+    //     twice; the double-reset detector logs "Double reset detected" and
+    //     opens the menu after start.
+    // Opening the port sometimes restarts the board (seen on Windows with the
+    // CH340: the driver pulses the lines, whatever the page asks for). The
+    // button isn't read during setup, so after a restart the page waits for
+    // "Refreshing Access Tokens", the last line before loop() starts.
+    // Every setSignals() call changes one line only: a driver switching two
+    // at once can pass through "RTS on, DTR off" for a moment, a reset.
     // The serial output is logged to the browser console ([menu] ...).
     (() => {
       const button = document.getElementById("open-menu");
       const status = document.getElementById("menu-status");
       const MENU_OPENED = "Settings menu opened";  // openMenu() in cheapYellowLCD.h
       const DOUBLE_RESET = "Double reset detected"; // setup() in SpotifyDiyThing.ino
+      const SETUP_DONE = "Refreshing Access Tokens"; // spotifyRefreshToken(), end of setup()
+      const BOOT_BANNER = /rst:0x|ets [A-Z][a-z]{2} /;  // ESP32 ROM, right after a reset
 
       if (!("serial" in navigator)) {
         button.disabled = true;
@@ -436,18 +441,28 @@
           })();
 
           await releaseLines(port);
+          await sleep(500);
+
+          // Did opening the port restart the board? Then wait until it runs.
+          if (BOOT_BANNER.test(log)) {
+            status.textContent = "The device restarted, waiting for it to start up…";
+            if (await waitFor(SETUP_DONE, 30000)) {
+              await sleep(1500);
+            }
+          }
 
           // 1. Press BOOT (unless releasing the lines already tapped it)
-          status.textContent = "Pressing BOOT…";
-          if (!(await waitFor(MENU_OPENED, 300))) {
+          for (let press = 1; press <= 4 && !log.includes(MENU_OPENED); press++) {
+            status.textContent = "Pressing BOOT…";
             log = "";
             transcript += "\n[page: BOOT down]\n";
             await port.setSignals({ dataTerminalReady: true }); // IO0 low, RTS stays off
             await sleep(400);
             await port.setSignals({ dataTerminalReady: false });
             transcript += "\n[page: BOOT up]\n";
+            await waitFor(MENU_OPENED, 1100);
           }
-          if (await waitFor(MENU_OPENED, 1500)) {
+          if (log.includes(MENU_OPENED)) {
             status.textContent = "Done. The settings menu is open on the device.";
             return;
           }
