@@ -18,7 +18,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
 <sub>Chrome or Edge on desktop</sub><br>
-<a href="https://github.com/jhaardt/Spotify-Diy-Thing-Vibed/actions/workflows/build-deploy-webflash.yml"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fwww.haardt.design%2FSpotify-Diy-Thing-Vibed%2Fbuild.json&query=%24.built&label=Latest%20build&labelColor=303030&color=f4be1e&style=flat-square&cacheSeconds=600" alt="Latest build"></a>
+<a href="https://github.com/jhaardt/Spotify-Diy-Thing-Vibed/actions/workflows/build-deploy-webflash.yml"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fwww.haardt.design%2FSpotify-Diy-Thing-Vibed%2Fbuild.json&query=%24.built&label=Latest%20build&labelColor=303030&color=f4be1e&style=flat-square&cacheSeconds=600&v=2" alt="Latest build"></a>
 
 </div>
 
