@@ -56,7 +56,9 @@ fonts/Jost/                   Source font (SIL OFL) for uiAssets.h
 DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (PlatformIO uses build_flags)
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
-GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in)
+GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in); its
+                              "Open settings menu" button pulses RST twice over Web Serial (double-reset detector)
+                              and waits for "Double reset detected" in the boot log: keep that log line
 images/                       README / flasher page pictures, drawn by scripts/render_readme_images.py
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)

@@ -55,7 +55,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 ### Feel
 
 - **Touch controls** (see [Using it](#using-it)).
-- **Settings menu on the BOOT button** (or press reset twice). Big touch tiles for Spotify login, WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
+- **Settings menu on the BOOT button** (or press reset twice, or click *Open settings menu* on the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)). Big touch tiles for Spotify login, WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
 
@@ -222,7 +222,11 @@ Both are on the back, in the corner below the ESP32 module. With the USB port on
 <a name="settings-menu"></a>
 <img src="images/readme/h-settings-menu.png" width="100%" alt="Settings menu">
 
-Press **BOOT**, or press **RST** twice within 10 seconds. The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Below them a small line shows when the firmware was built (e.g. *Built 2026-12-08 14:05*), so you can tell which version is installed. Tap the title bar (*Back* / *Close*) to go back or leave.
+Press **BOOT**, or press **RST** twice within 10 seconds.
+
+**Or from the browser:** with the device plugged in over USB, open the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/) in Chrome or Edge, click **Open settings menu** (under *Settings menu*) and pick the port. The page restarts the device twice, like pressing RST twice, and the menu appears once it's back on WiFi. Close any serial monitor first. Handy when the device sits in a case and the buttons are hard to reach.
+
+The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Below them a small line shows when the firmware was built (e.g. *Built 2026-12-08 14:05*), so you can tell which version is installed. Tap the title bar (*Back* / *Close*) to go back or leave.
 
 | Tile | Page |
 | --- | --- |
