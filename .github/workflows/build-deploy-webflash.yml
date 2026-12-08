@@ -78,6 +78,9 @@ jobs:
           cp /home/runner/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin GitHubPages/ESPWebTools/cyd
           cp .pio/build/cyd/firmware.bin GitHubPages/ESPWebTools/cyd
 
+          # Build time for the README's "Latest build" badge (shields.io reads it)
+          echo "{\"built\": \"$(date -u '+%Y-%m-%d %H:%M') UTC\"}" > GitHubPages/build.json
+
           # Photos shown on the page (kept once, in the repo's images/ folder)
           cp -r images GitHubPages/
 

@@ -17,7 +17,8 @@ Album art · title · artist · progress · touch controls · three screensavers
 | ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) | ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
-<sub>Chrome or Edge on desktop</sub>
+<sub>Chrome or Edge on desktop</sub><br>
+<a href="https://github.com/jhaardt/Spotify-Diy-Thing-Vibed/actions/workflows/build-deploy-webflash.yml"><img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fwww.haardt.design%2FSpotify-Diy-Thing-Vibed%2Fbuild.json&query=%24.built&label=Latest%20build&labelColor=303030&color=f4be1e&style=flat-square&cacheSeconds=600" alt="Latest build"></a>
 
 </div>
 
