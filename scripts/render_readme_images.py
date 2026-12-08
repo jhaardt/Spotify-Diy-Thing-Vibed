@@ -236,7 +236,7 @@ def settings_menu():
         mid = y + cell_h // 2
         s.text("title", title, x + cell_w // 2, mid - 10, PAPER, "MC")
         s.text("body", value, x + cell_w // 2, mid + 14, YELLOW, "MC")
-    s.text("time", "Built 2026-12-08 14:05", s.w / 2, s.h - footer / 2 - 2, MUTED, "MC")
+    s.text("body", "Built 2026-12-08 14:05", s.w / 2, s.h - footer / 2 - 2, MUTED, "MC")
     return s.result()
 
 

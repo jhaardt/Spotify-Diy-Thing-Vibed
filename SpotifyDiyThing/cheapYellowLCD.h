@@ -984,7 +984,8 @@ private:
 
     char build[32];
     formatBuildTime(build, sizeof(build));
-    drawUiText(FONT_TIME, build, screenCenterX, screenHeight - MAIN_FOOTER_H / 2 - 2, UI_MUTED, MC_DATUM);
+    // FONT_BODY: FONT_TIME only holds digits, ':' and '/'
+    drawUiText(FONT_BODY, build, screenCenterX, screenHeight - MAIN_FOOTER_H / 2 - 2, UI_MUTED, MC_DATUM);
   }
 
   // Line under the main page's tiles: when this firmware was built
