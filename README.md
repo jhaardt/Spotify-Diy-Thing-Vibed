@@ -24,7 +24,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 ## ■ Contents
 
-[What's new](#-whats-new-in-this-fork) · [Hardware](#-hardware) · [Setup](#-setup) · [Using it](#-using-it) · [Build from source](#-build-from-source)
+[What's new](#-whats-new-in-this-fork) · [Hardware](#-hardware) · [Setup](#-setup) · [Using it](#-using-it) · [Settings menu](#settings-menu) · [Build from source](#-build-from-source)
 
 ---
 
@@ -42,6 +42,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 ### Feel
 
 - **Touch controls** (see [Using it](#-using-it)).
+- **Settings menu on the BOOT button.** Big touch tiles for Spotify login, WiFi, screen orientation and screensaver (see [Settings menu](#settings-menu)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
 
@@ -69,7 +70,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
   | `add_network_include.py` | makes `Network.h` resolve |
   | `suppress_spotify_sensitive_logs.py` | patches SpotifyArduino: no token logging, 5 s timeout, any 2xx counts as success, correct `transferPlayback` JSON |
   | `generate_tls_credentials.py` | creates the HTTPS certificate and key |
-  | `generate_ui_assets.py` | renders fonts and icons into `uiAssets.h` (only after changing them; needs `pip install pillow fonttools`) |
+  | `generate_ui_assets.py` | renders fonts and icons into `uiAssets.h` and the web font into `webAssets.h` (only after changing them; needs `pip install pillow fonttools`) |
 
 - Custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app.
 - The web flasher is rebuilt from `main` by GitHub Actions on every push.
@@ -152,18 +153,18 @@ The setup page opens automatically. Tap **Configure WiFi**, then enter:
 
 Save. The device restarts.
 
-> Need this page again later? Press the reset button **twice** within 10 seconds.
+> Need this page again later? Press **BOOT** and choose *WiFi → Open WiFi setup*, or press the reset button **twice** within 10 seconds.
 
 ### Step 4: Log in to Spotify
 
 1. On a phone or PC in the same network, open the address shown on the screen (e.g. `192.168.0.187`).
-2. The page shows the device's **Redirect URI**, e.g. `https://192.168.0.187/callback/`. Add exactly that to your app in the Spotify dashboard and save.
-3. Click **Spotify Auth** and allow access.
+2. The page shows the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
+3. Tap **Log in with Spotify** and allow access.
 4. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
 
-**Done.** The screen now shows what you're playing.
+**Done.** The page says *All set*, and the screen shows what you're playing.
 
-The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (e.g. after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
+The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again*, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
 
 ---
 
