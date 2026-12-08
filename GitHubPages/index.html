@@ -87,7 +87,7 @@
       width: 100%;
       height: auto;
     }
-    /* Second row: a landscape and a portrait photo of the same height,
+    /* First row: a landscape and a portrait picture of the same height,
        side by side without cropping (columns in the ratio of their widths) */
     .shots + .shots { margin-top: 16px; }
     .shots.mixed { grid-template-columns: 1529fr 564fr; }
@@ -244,24 +244,24 @@
       <div class="rule" aria-hidden="true"><span></span><span></span><span></span></div>
     </header>
 
-    <div class="shots">
-      <figure>
-        <img src="images/player.png" width="1529" height="929" alt="Player screen with album art, progress bar and track info">
-        <figcaption>Player</figcaption>
-      </figure>
-      <figure>
-        <img src="images/screensaver.png" width="1529" height="929" alt="Pause screensaver with drifting triangles and album covers">
-        <figcaption>Screensaver</figcaption>
-      </figure>
-    </div>
     <div class="shots mixed">
       <figure>
-        <img src="images/settings.png" width="1529" height="929" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver">
-        <figcaption>Settings menu</figcaption>
+        <img src="images/player.png" width="1529" height="929" alt="Player screen in landscape with album art, progress bar and track info">
+        <figcaption>Landscape</figcaption>
       </figure>
       <figure class="tall">
         <img src="images/portrait.png" width="929" height="1529" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info">
         <figcaption>Portrait</figcaption>
+      </figure>
+    </div>
+    <div class="shots">
+      <figure>
+        <img src="images/settings.png" width="1529" height="929" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver">
+        <figcaption>Settings menu</figcaption>
+      </figure>
+      <figure>
+        <img src="images/screensaver.png" width="1529" height="929" alt="Pause screensaver with drifting triangles and album covers">
+        <figcaption>Screensaver</figcaption>
       </figure>
     </div>
 

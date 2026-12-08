@@ -4,13 +4,13 @@
 
 Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.
 
-| Player | Screensaver |
+| Landscape | Portrait |
 | :---: | :---: |
-| ![Player screen with album art, progress bar and track info](images/player.png) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.png) |
+| <img src="images/player.png" height="300" alt="Player screen in landscape with album art, progress bar and track info"> | <img src="images/portrait.png" height="300" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info"> |
 
-| Settings menu | Portrait |
+| Settings menu | Screensaver |
 | :---: | :---: |
-| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.png) | ![Player screen in portrait: cover on top, then skip buttons, progress bar and track info](images/portrait.png) |
+| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.png) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.png) |
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
 <sub>Chrome or Edge on desktop</sub>
