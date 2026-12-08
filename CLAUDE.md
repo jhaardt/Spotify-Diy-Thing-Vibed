@@ -136,7 +136,7 @@ python scripts/generate_ui_assets.py
 There is no unit test suite and no `test/` directory. Verification today is:
 
 1. **Compile `cyd`.** `pio run`. This is the minimum bar for any change.
-2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO `cyd` build on `main`. Note that CI does not run `generate_tls_credentials.py`, so CI builds of this fork can fail on the missing `tlsCredentials.h`.
+2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO `cyd` build on `main`. `build-deploy-webflash.yml` generates `tlsCredentials.h` for `192.168.5.177` before building; `test-build.yml` does not, so its compile can fail on the missing header.
 3. **On hardware** for anything touching touch, networking, OAuth, or timing. Watch the serial monitor for `Spotify polling error`, `Album art failed`, and stack/heap crashes from the background task.
 
 If you add host-side tests, PlatformIO's `pio test -e native` with a `[env:native]` is the natural fit; logic in `spotifyLogic.h` would first need to be separated from Arduino/FreeRTOS calls.
