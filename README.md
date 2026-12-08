@@ -8,13 +8,13 @@ Album art · title · artist · progress · touch controls · three screensavers
 | :---: | :---: |
 | <img src="images/player.png" height="300" alt="Player screen in landscape with album art, progress bar and track info"> | <img src="images/portrait.png" height="300" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info"> |
 
-| Settings menu | Screensaver: Shapes |
-| :---: | :---: |
-| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below](images/settings.png) | ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) |
+| Settings menu |
+| :---: |
+| <img src="images/settings.png" width="420" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below"> |
 
-| Screensaver: Arcade | Screensaver: Memory |
-| :---: | :---: |
-| ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
+| Screensaver: Shapes | Screensaver: Arcade | Screensaver: Memory |
+| :---: | :---: | :---: |
+| ![Shapes screensaver with drifting triangles and album covers](images/screensaver.png) | ![Arcade screensaver: album covers in formation, a play-button cannon, score, wave and lives](images/arcade.png) | ![Memory screensaver: 12 cards, album covers as faces and one darkened cover as the card back](images/memory.png) |
 
 <a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
 <sub>Chrome or Edge on desktop</sub>
