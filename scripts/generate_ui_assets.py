@@ -120,8 +120,9 @@ def rounded_triangle(d, s, points, radius):
         d.ellipse([x - r, y - r, x + r, y + r], fill=255)
 
 
-def icon_masks():
-    """Spotify-style control icons.
+def icon_drawers():
+    """Spotify-style control icons, as functions draw(d, s) that draw the
+    icon in ICON_SIZE units scaled by s (also used by render_readme_images.py).
 
     Previous / next are bare glyphs (no disc): a solid rounded triangle
     pointing into a rounded bar. Play sits on a solid disc, drawn in the
@@ -153,13 +154,17 @@ def icon_masks():
         d.rounded_rectangle([(c - 6 - bar_w) * s, (c - half_h) * s, (c - 6) * s - 1, (c + half_h) * s - 1],
                             radius=1.5 * s, fill=255)
 
-    return [
-        ("ICON_DISC", render_mask(disc)),
-        ("ICON_PLAY", render_mask(play)),
-        ("ICON_PAUSE", render_mask(pause)),
-        ("ICON_NEXT", render_mask(next_track)),
-        ("ICON_PREVIOUS", render_mask(previous_track)),
-    ]
+    return {
+        "ICON_DISC": disc,
+        "ICON_PLAY": play,
+        "ICON_PAUSE": pause,
+        "ICON_NEXT": next_track,
+        "ICON_PREVIOUS": previous_track,
+    }
+
+
+def icon_masks():
+    return [(name, render_mask(draw)) for name, draw in icon_drawers().items()]
 
 
 def c_array(lines, c_name, data):
@@ -183,6 +188,7 @@ def build_web_font():
     subsetter.subset(font)
     font = instancer.instantiateVariableFont(font, {"wght": WEB_WEIGHTS})
     font.flavor = "woff"
+    font.recalcTimestamp = False  # keep the source date, so the output is reproducible
     out = io.BytesIO()
     font.save(out)
     return out.getvalue()

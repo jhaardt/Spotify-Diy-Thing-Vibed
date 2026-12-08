@@ -40,12 +40,17 @@ scripts/                      PlatformIO extra_scripts + standalone generators
                               5 s timeout, any 2xx counts as success for player commands
   generate_tls_credentials.py Standalone: writes SpotifyDiyThing/tlsCredentials.h via OpenSSL
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h and webAssets.h (needs pillow, fonttools)
+  render_readme_images.py     Standalone: draws images/*.png (player, portrait, settings, screensaver, touch zones)
+                              from the UI's layout, fonts and icons, plus images/readme/ (README title card, section
+                              headings, setup steps, install button in the setup pages' style; GitHub allows no CSS).
+                              Update its numbers when the UI layout changes, and README_HEADINGS / README_STEPS when
+                              README sections are renamed
 fonts/Jost/                   Source font (SIL OFL) for uiAssets.h
 DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (PlatformIO uses build_flags)
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
 GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in)
-images/                       README / flasher page photos (cropped, EXIF stripped)
+images/                       README / flasher page pictures, drawn by scripts/render_readme_images.py
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)
 ```

@@ -1,19 +1,19 @@
 <div align="center">
 
-# SPOTIFY DIY THING VIBED
+<img src="images/readme/hero.png" width="100%" alt="Spotify DIY Thing Vibed: what's playing on Spotify, on a cheap ESP32 touch screen">
 
-**What's playing on Spotify, on a cheap ESP32 touch screen.**<br>
 Album art · title · artist · progress · touch controls · a screensaver while paused · landscape or portrait.
 
 | Player | Screensaver |
 | :---: | :---: |
-| ![Player screen with album art, progress bar and track info](images/player.jpg) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.jpg) |
+| ![Player screen with album art, progress bar and track info](images/player.png) | ![Pause screensaver with drifting triangles and album covers](images/screensaver.png) |
 
 | Settings menu | Portrait |
 | :---: | :---: |
-| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.jpg) | ![Player screen in portrait: cover on top, then skip buttons, progress bar and track info](images/portrait.jpg) |
+| ![Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver](images/settings.png) | ![Player screen in portrait: cover on top, then skip buttons, progress bar and track info](images/portrait.png) |
 
-**[▶ Install from your browser](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)** &nbsp;·&nbsp; Chrome or Edge on desktop
+<a href="https://www.haardt.design/Spotify-Diy-Thing-Vibed/"><img src="images/readme/install.png" width="360" alt="Install from your browser"></a><br>
+<sub>Chrome or Edge on desktop</sub>
 
 </div>
 
@@ -22,13 +22,16 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 ---
 
-## ■ Contents
+<div align="center">
 
-[What's new](#-whats-new-in-this-fork) · [Hardware](#-hardware) · [Setup](#-setup) · [Using it](#-using-it) · [Settings menu](#settings-menu) · [Build from source](#-build-from-source)
+**[What's new](#whats-new)** · **[Hardware](#hardware)** · **[Setup](#setup)** · **[Using it](#using-it)** · **[Settings menu](#settings-menu)** · **[Build from source](#build)**
+
+</div>
 
 ---
 
-## ■ What's new in this fork
+<a name="whats-new"></a>
+<img src="images/readme/h-whats-new.png" width="100%" alt="What's new in this fork">
 
 ### Look
 
@@ -41,7 +44,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 ### Feel
 
-- **Touch controls** (see [Using it](#-using-it)).
+- **Touch controls** (see [Using it](#using-it)).
 - **Settings menu on the BOOT button.** Big touch tiles for Spotify login, WiFi, screen orientation and screensaver (see [Settings menu](#settings-menu)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
@@ -71,6 +74,7 @@ Album art · title · artist · progress · touch controls · a screensaver whil
   | `suppress_spotify_sensitive_logs.py` | patches SpotifyArduino: no token logging, 5 s timeout, any 2xx counts as success, correct `transferPlayback` JSON |
   | `generate_tls_credentials.py` | creates the HTTPS certificate and key |
   | `generate_ui_assets.py` | renders fonts and icons into `uiAssets.h` and the web font into `webAssets.h` (only after changing them; needs `pip install pillow fonttools`) |
+  | `render_readme_images.py` | draws the screen pictures in `images/` from the firmware's layout, fonts and icons (made-up covers and tracks) |
 
 - Custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app.
 - The web flasher is rebuilt from `main` by GitHub Actions on every push.
@@ -82,7 +86,8 @@ Album art · title · artist · progress · touch controls · a screensaver whil
 
 ---
 
-## ■ Hardware
+<a name="hardware"></a>
+<img src="images/readme/h-hardware.png" width="100%" alt="Hardware">
 
 **One board: the "Cheap Yellow Display" (CYD).**
 ESP32-2432S028R · 320×240 touch LCD · the version with **one** USB port.
@@ -114,11 +119,13 @@ More CYD enclosures: [ESP32-Cheap-Yellow-Display › 3dModels](https://github.co
 
 ---
 
-## ■ Setup
+<a name="setup"></a>
+<img src="images/readme/h-setup.png" width="100%" alt="Setup">
 
 Four steps, done once.
 
-### Step 1: Create a Spotify app
+<a name="step-1"></a>
+<img src="images/readme/step-1.png" width="100%" alt="Step 1: Create a Spotify app">
 
 1. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/login).
 2. Create an app (any name).
@@ -126,7 +133,8 @@ Four steps, done once.
 
 The Redirect URI depends on the address your router gives the device, so you add it in step 4. If the dashboard asks for one now, enter `http://127.0.0.1/callback/` as a placeholder.
 
-### Step 2: Flash the firmware
+<a name="step-2"></a>
+<img src="images/readme/step-2.png" width="100%" alt="Step 2: Flash the firmware">
 
 **Easiest: the web flasher.**
 
@@ -134,9 +142,11 @@ The Redirect URI depends on the address your router gives the device, so you add
 2. Close anything else using the port (e.g. a serial monitor).
 3. Click **Connect**, pick the port, click **Install**. Choose *erase* if the board ran other firmware before.
 
-> **Note:** the web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key? [Build from source](#-build-from-source).
+> [!NOTE]
+> The web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key? [Build from source](#build).
 
-### Step 3: Enter WiFi and Spotify details
+<a name="step-3"></a>
+<img src="images/readme/step-3.png" width="100%" alt="Step 3: Enter WiFi and Spotify details">
 
 The device opens its own WiFi network. Join it with your phone:
 
@@ -153,35 +163,30 @@ The setup page opens automatically. Tap **Configure WiFi**, then enter:
 
 Save. The device restarts.
 
+> [!TIP]
 > Need this page again later? Press **BOOT** and choose *WiFi → Open WiFi setup*, or press the reset button **twice** within 10 seconds.
 
-### Step 4: Log in to Spotify
+<a name="step-4"></a>
+<img src="images/readme/step-4.png" width="100%" alt="Step 4: Log in to Spotify">
 
 1. On a phone or PC in the same network, open the address shown on the screen (e.g. `192.168.0.187`).
 2. The page shows the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
 3. Tap **Log in with Spotify** and allow access.
 4. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
 
-**Done.** The page says *All set*, and the screen shows what you're playing.
+> [!IMPORTANT]
+> **Done.** The page says *All set*, and the screen shows what you're playing.
 
 The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again*, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
 
 ---
 
-## ■ Using it
+<a name="using-it"></a>
+<img src="images/readme/h-using-it.png" width="100%" alt="Using it">
 
-```
-+----------+------------------+----------+
-|          |                  |          |
-|   |<<    |   ALBUM COVER    |    >>|   |
-| previous |   play / pause   |   next   |
-|          |                  |          |
-+----------+------------------+----------+
-| ==========------   1:23 / 3:45         |  progress (no tap)
-+----------------------------------------+
-| Title - Artist - Album                 |  tap: scroll long lines
-+----------------------------------------+
-```
+<p align="center"><img src="images/touch.png" width="640" alt="Touch zones in landscape: left third previous, cover play / pause, right third next, the progress bar does nothing, tapping the text scrolls long lines"></p>
+
+Tap the **cover** to play / pause, the **left** or **right** side to skip. The progress bar doesn't react to taps; tapping the text scrolls lines that are too long.
 
 **Portrait:** cover on top, previous / next below it, then the progress bar and the text. Tap the cover to play / pause, the left or right half below it to skip.
 
@@ -197,9 +202,11 @@ The address only matters for this one login. The device saves the login, so it k
 | **RST** | press once | Restarts the device. |
 | **RST** | press **twice** within 10 seconds | Opens the WiFi setup page (step 3), same as *WiFi* in the menu. |
 
+> [!WARNING]
 > Don't hold BOOT *while* pressing RST: that puts the board into flashing mode and the screen stays dark. Press RST once more to get out of it.
 
-### Settings menu
+<a name="settings-menu"></a>
+<img src="images/readme/h-settings-menu.png" width="100%" alt="Settings menu">
 
 Press **BOOT**. The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Tap the title bar (*Back* / *Close*) to go back or leave.
 
@@ -214,7 +221,8 @@ The settings are kept across restarts; erasing the device resets them.
 
 ---
 
-## ■ Build from source
+<a name="build"></a>
+<img src="images/readme/h-build.png" width="100%" alt="Build from source">
 
 Use [PlatformIO](https://platformio.org/) (VS Code extension or CLI). There is one environment, `cyd`.
 
@@ -230,6 +238,7 @@ pio run -e cyd -t upload      # build and flash
 pio device monitor            # serial log, 115200 baud
 ```
 
+> [!CAUTION]
 > `SpotifyDiyThing/tlsCredentials.h` holds a **private key**. It is git-ignored. Don't share or commit it.
 
 ### IP address and certificate
@@ -254,8 +263,6 @@ Possible, but second-class: none of the PlatformIO build scripts run. You must:
 | [WiFiManager](https://github.com/tzapu/WiFiManager) | WiFi setup portal | "WiFiManager" |
 | [ESP_DoubleResetDetector](https://github.com/khoih-prog/ESP_DoubleResetDetector) | double-reset detection | "ESP_DoubleResetDetector" |
 | [TFT_eSPI](https://github.com/Bodmer/TFT_eSPI) | display driver | "TFT_eSPI" |
-
----
 
 ---
 

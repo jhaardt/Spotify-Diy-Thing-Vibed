@@ -85,16 +85,12 @@
     .shots img {
       display: block;
       width: 100%;
-      aspect-ratio: 800 / 484;
-      object-fit: cover;
-      border-radius: 6px;
-      background: var(--track);
+      height: auto;
     }
     /* Second row: a landscape and a portrait photo of the same height,
        side by side without cropping (columns in the ratio of their widths) */
     .shots + .shots { margin-top: 16px; }
-    .shots.mixed { grid-template-columns: 800fr 281fr; }
-    .shots.mixed img { aspect-ratio: auto; height: auto; }
+    .shots.mixed { grid-template-columns: 1529fr 564fr; }
     .shots figcaption {
       margin-top: 8px;
       font-size: 13px;
@@ -250,21 +246,21 @@
 
     <div class="shots">
       <figure>
-        <img src="images/player.jpg" alt="Player screen with album art, progress bar and track info">
+        <img src="images/player.png" width="1529" height="929" alt="Player screen with album art, progress bar and track info">
         <figcaption>Player</figcaption>
       </figure>
       <figure>
-        <img src="images/screensaver.jpg" alt="Pause screensaver with drifting triangles and album covers">
+        <img src="images/screensaver.png" width="1529" height="929" alt="Pause screensaver with drifting triangles and album covers">
         <figcaption>Screensaver</figcaption>
       </figure>
     </div>
     <div class="shots mixed">
       <figure>
-        <img src="images/settings.jpg" width="800" height="473" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver">
+        <img src="images/settings.png" width="1529" height="929" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver">
         <figcaption>Settings menu</figcaption>
       </figure>
       <figure class="tall">
-        <img src="images/portrait.jpg" width="281" height="473" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info">
+        <img src="images/portrait.png" width="929" height="1529" alt="Player screen in portrait: cover on top, then skip buttons, progress bar and track info">
         <figcaption>Portrait</figcaption>
       </figure>
     </div>

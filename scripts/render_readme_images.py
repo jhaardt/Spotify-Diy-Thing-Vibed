@@ -1,0 +1,648 @@
+"""Render the README / flasher page pictures of the device screens.
+
+Draws the player (landscape and portrait), the settings menu and the
+screensaver with the firmware's layout, colours, Jost fonts and icons, on a
+drawing of the real board (in_board) or in the snap case (in_case). Cover art and track names are made up, so the
+pictures don't show anyone's album art.
+
+Usage:
+    pip install pillow fonttools
+    python scripts/render_readme_images.py
+
+Writes images/player.png, portrait.png, settings.png, screensaver.png and
+touch.png (touch zones), plus images/readme/: the README's title card,
+section headings, setup steps and install button in the look of the menu
+and the setup web pages (GitHub doesn't allow CSS or fonts in a README).
+Keep the numbers here in step with cheapYellowLCD.h (PlayerLayout, menu)
+and screensaver.h when the UI changes.
+"""
+
+import math
+import random
+import sys
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from generate_ui_assets import ICON_SIZE, TTF, icon_drawers  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "images"
+
+SCALE = 3  # output pixels per display pixel
+SS = 3     # extra supersampling, everything is drawn at SCALE * SS
+R = SCALE * SS
+
+# Colours from cheapYellowLCD.h
+INK = (0, 0, 0)
+PAPER = (245, 241, 230)
+RED = (221, 51, 38)
+YELLOW = (244, 190, 30)
+TRACK = (48, 48, 48)
+MUTED = (150, 146, 138)
+
+# (weight, size) from generate_ui_assets.FONTS
+FONT_SPECS = {"title": (500, 19), "body": (400, 15), "time": (500, 14), "big": (500, 56)}
+
+
+class UiFont:
+    """A Jost font placed like TFT_eSPI places its smooth fonts: the text top
+    is maxAscent ("d") above the baseline, the height is ascent + descent."""
+
+    def __init__(self, weight, size):
+        self.font = ImageFont.truetype(str(TTF), size * R)
+        self.font.set_variation_by_axes([weight])
+        self.ascent = -self.font.getbbox("d", anchor="ls")[1]
+        self.descent = max(self.font.getbbox(chr(c), anchor="ls")[3] for c in range(0x21, 0x7F))
+        self.height = self.ascent + self.descent
+
+
+FONTS = {name: UiFont(*spec) for name, spec in FONT_SPECS.items()}
+ICONS = icon_drawers()
+
+
+def px(v):
+    return round(v * R)
+
+
+class Screen:
+    def __init__(self, width, height):
+        self.w = width
+        self.h = height
+        self.image = Image.new("RGB", (px(width), px(height)), INK)
+        self.draw = ImageDraw.Draw(self.image)
+
+    def rect(self, x, y, w, h, color):
+        self.draw.rectangle([px(x), px(y), px(x + w) - 1, px(y + h) - 1], fill=color)
+
+    def round_rect(self, x, y, w, h, r, color):
+        self.draw.rounded_rectangle([px(x), px(y), px(x + w) - 1, px(y + h) - 1], radius=px(r), fill=color)
+
+    def text(self, font_name, text, x, y, color, datum="TL"):
+        f = FONTS[font_name]
+        width = f.font.getlength(text)
+        left = px(x)
+        top = px(y)
+        if datum[1] == "C":
+            left -= width / 2
+        elif datum[1] == "R":
+            left -= width
+        if datum[0] == "M":
+            top -= f.height // 2
+        self.draw.text((left, top + f.ascent), text, font=f.font, fill=color, anchor="ls")
+
+    def icon(self, name, cx, cy, color):
+        mask = Image.new("L", (px(ICON_SIZE), px(ICON_SIZE)), 0)
+        ICONS[name](ImageDraw.Draw(mask), R)
+        self.image.paste(color, (px(cx - ICON_SIZE / 2), px(cy - ICON_SIZE / 2)), mask)
+
+    def paste(self, image, x, y, w, h):
+        self.image.paste(image.resize((px(w), px(h)), Image.LANCZOS), (px(x), px(y)))
+
+    def result(self):
+        return self.image.resize((self.w * SCALE, self.h * SCALE), Image.LANCZOS)
+
+
+# ---- Made-up cover art (flat, geometric) ----
+
+def cover_art(variant, size=600):
+    img = Image.new("RGB", (size, size))
+    d = ImageDraw.Draw(img)
+    u = size / 12
+    if variant == 0:
+        d.rectangle([0, 0, size, size], fill=(236, 228, 210))
+        d.ellipse([2 * u, 1.5 * u, 9 * u, 8.5 * u], fill=(221, 51, 38))
+        d.rectangle([0, 8 * u, size, 9.2 * u], fill=(20, 20, 20))
+        d.pieslice([6 * u, 6 * u, 14 * u, 14 * u], 180, 270, fill=(244, 190, 30))
+        d.rectangle([1 * u, 9.9 * u, 5 * u, 10.5 * u], fill=(20, 20, 20))
+    elif variant == 1:
+        d.rectangle([0, 0, size, size], fill=(28, 52, 110))
+        for i, c in enumerate([(244, 190, 30), (236, 228, 210), (221, 51, 38)]):
+            d.ellipse([(2 + i * 2.5) * u, (2 + i * 2.5) * u, (6 + i * 2.5) * u, (6 + i * 2.5) * u], fill=c)
+        d.line([0, 11 * u, size, 1 * u], fill=(236, 228, 210), width=round(u * 0.35))
+    elif variant == 2:
+        d.rectangle([0, 0, size, size], fill=(244, 190, 30))
+        d.polygon([(0, size), (size / 2, 2 * u), (size, size)], fill=(20, 20, 20))
+        d.ellipse([7.5 * u, 1.5 * u, 10.5 * u, 4.5 * u], fill=(221, 51, 38))
+    else:
+        d.rectangle([0, 0, size, size], fill=(221, 51, 38))
+        for i in range(6):
+            d.rectangle([i * 2 * u, 0, i * 2 * u + u, size], fill=(236, 228, 210) if i % 2 else (190, 38, 30))
+        d.ellipse([3 * u, 3 * u, 9 * u, 9 * u], fill=(20, 20, 20))
+        d.ellipse([5 * u, 5 * u, 7 * u, 7 * u], fill=(236, 228, 210))
+    return img
+
+
+# ---- Screens ----
+
+LANDSCAPE = dict(width=320, height=240, buttonY=75, buttonLeftX=40, buttonRightX=280, barY=156,
+                 lineY=(176, 199, 217))
+PORTRAIT = dict(width=240, height=320, buttonY=184, buttonLeftX=60, buttonRightX=180, barY=214,
+                lineY=(240, 263, 281))
+
+
+def format_time(seconds):
+    return "%d:%02d" % (seconds // 60, seconds % 60)
+
+
+def player(layout, cover, title, artist, album, progress, duration):
+    s = Screen(layout["width"], layout["height"])
+    center = s.w / 2
+    s.paste(cover, center - 75, 0, 150, 150)
+    s.icon("ICON_PREVIOUS", layout["buttonLeftX"], layout["buttonY"], PAPER)
+    s.icon("ICON_NEXT", layout["buttonRightX"], layout["buttonY"], PAPER)
+
+    # Progress bar: pill, filled part in paper, label switching colour at the fill end
+    bar_x, bar_y, bar_w, bar_h = 20, layout["barY"], s.w - 40, 16
+    fill = bar_w * progress / duration
+    s.round_rect(bar_x, bar_y, bar_w, bar_h, bar_h / 2, TRACK)
+    filled = Image.new("RGB", s.image.size, INK)
+    ImageDraw.Draw(filled).rounded_rectangle(
+        [px(bar_x), px(bar_y), px(bar_x + bar_w) - 1, px(bar_y + bar_h) - 1], radius=px(bar_h / 2), fill=PAPER)
+    clip = (px(bar_x), px(bar_y), px(bar_x + fill), px(bar_y + bar_h))
+    s.image.paste(filled.crop(clip), clip[:2])
+
+    label = "%s / %s" % (format_time(progress), format_time(duration))
+    text_y = bar_y + (bar_h - FONTS["time"].height / R) / 2 + 1
+    on_track = s.image.copy()
+    s.text("time", label, center, text_y, INK, "TC")          # on the filled part
+    track_layer = Screen(s.w, s.h)
+    track_layer.image = on_track
+    track_layer.draw = ImageDraw.Draw(on_track)
+    track_layer.text("time", label, center, text_y, PAPER, "TC")  # on the empty track
+    right = (px(bar_x + fill), px(bar_y), px(bar_x + bar_w), px(bar_y + bar_h))
+    s.image.paste(on_track.crop(right), right[:2])
+
+    fonts = ("title", "body", "body")
+    colors = (PAPER, PAPER, MUTED)
+    for text, y, f, c in zip((title, artist, album), layout["lineY"], fonts, colors):
+        s.text(f, text, center, y, c, "TC")
+    return s.result()
+
+
+def settings_menu():
+    s = Screen(320, 240)
+    s.text("title", "Settings", 16, 12, PAPER)
+    s.rect(16, 38, 40, 4, RED)
+    s.round_rect(s.w - 88, 6, 80, 34, 17, TRACK)
+    s.text("body", "Close", s.w - 48, 23, PAPER, "MC")
+
+    tiles = [("Spotify", "Log in again"), ("WiFi", "Setup page"), ("Screen", "Landscape"),
+             ("Screensaver", "On, 6 min")]
+    cell_w = (s.w - 16) // 2
+    cell_h = (s.h - 48 - 4) // 2
+    for i, (title, value) in enumerate(tiles):
+        x = 8 + (i % 2) * cell_w
+        y = 48 + (i // 2) * cell_h
+        s.round_rect(x + 4, y + 4, cell_w - 8, cell_h - 8, 10, TRACK)
+        mid = y + cell_h // 2
+        s.text("title", title, x + cell_w // 2, mid - 10, PAPER, "MC")
+        s.text("body", value, x + cell_w // 2, mid + 14, YELLOW, "MC")
+    return s.result()
+
+
+def screensaver(seed=7):
+    """One frame: drifting triangles, three covers, the web between them."""
+    rng = random.Random(seed)
+    w, h = 320, 240
+    nodes = []  # (corners, fade)
+
+    shapes = []
+    for _ in range(10):
+        x, y = rng.uniform(10, w - 10), rng.uniform(10, h - 10)
+        size = rng.uniform(14, 60) * rng.uniform(0.55, 1.0)
+        angle = rng.uniform(0, 2 * math.pi)
+        corners = []
+        for k in range(3):
+            a = angle + k * 2 * math.pi / 3 + rng.uniform(-0.7, 0.7)
+            r = size * rng.uniform(0.45, 1.0)
+            corners.append((x + math.cos(a) * r, y + math.sin(a) * r))
+        shade = rng.choice((245, 210, 165, 120))
+        fade = rng.uniform(0.6, 1.0)
+        shapes.append((corners, shade, rng.random() < 0.45, fade))
+        nodes.append(((x, y), corners, fade))
+
+    covers = []
+    spots = [(70, 70), (245, 80), (170, 175)]
+    for i, (x, y) in enumerate(spots):
+        x += rng.uniform(-15, 15)
+        y += rng.uniform(-12, 12)
+        size = rng.uniform(34, 46)
+        angle = rng.uniform(-0.6, 0.6)
+        ux, uy = math.cos(angle) * size * rng.uniform(0.85, 1.15), math.sin(angle) * size
+        shear = rng.uniform(-0.3, 0.3)
+        vx, vy = -uy + ux * shear, ux * rng.uniform(0.85, 1.15) + uy * shear
+        corners = [(x - ux - vx, y - uy - vy), (x + ux - vx, y + uy - vy), (x + ux + vx, y + uy + vy),
+                   (x - ux + vx, y - uy + vy)]
+        covers.append((corners, cover_art(i + 1)))
+        nodes.append(((x, y), corners, 1.0))
+
+    s = Screen(w, h)
+    # Web: nearest corners of every pair closer than LINK_DISTANCE
+    for i in range(len(nodes)):
+        for j in range(i + 1, len(nodes)):
+            (ax, ay), ac, af = nodes[i]
+            (bx, by), bc, bf = nodes[j]
+            d = math.dist((ax, ay), (bx, by))
+            if d >= 210:
+                continue
+            level = int(150 * (1 - d / 210) * min(af, bf))
+            if level < 18:
+                continue
+            ca = min(ac, key=lambda c: math.dist(c, (bx, by)))
+            cb = min(bc, key=lambda c: math.dist(c, (ax, ay)))
+            s.draw.line([px(ca[0]), px(ca[1]), px(cb[0]), px(cb[1])], fill=(level,) * 3, width=px(1))
+
+    for corners, cover in covers:
+        quad_w, quad_h = s.image.size
+        # Map output -> cover pixels with the inverse affine transform of the parallelogram
+        (x0, y0), (x1, y1), _, (x3, y3) = [(px(cx), px(cy)) for cx, cy in corners]
+        ax, ay, bx, by = x1 - x0, y1 - y0, x3 - x0, y3 - y0
+        det = ax * by - ay * bx
+        size = cover.width
+        inv = (by / det * size, -bx / det * size, 0, -ay / det * size, ax / det * size, 0)
+        data = (inv[0], inv[1], -(inv[0] * x0 + inv[1] * y0), inv[3], inv[4], -(inv[3] * x0 + inv[4] * y0))
+        warped = cover.transform((quad_w, quad_h), Image.AFFINE, data, Image.BILINEAR)
+        mask = Image.new("L", (quad_w, quad_h), 0)
+        ImageDraw.Draw(mask).polygon([(px(cx), px(cy)) for cx, cy in corners], fill=255)
+        s.image.paste(warped, (0, 0), mask)
+
+    for corners, shade, filled, fade in shapes:
+        level = int(shade * fade)
+        points = [(px(cx), px(cy)) for cx, cy in corners]
+        if filled:
+            s.draw.polygon(points, fill=(level,) * 3)
+        else:
+            s.draw.line(points + [points[0]], fill=(level,) * 3, width=px(1.5), joint="curve")
+    return s.result()
+
+
+# ---- Glass and backlight, shared by both looks ----
+
+def backlit(screen):
+    """A backlit LCD's black is a very dark blue-grey, not pure black."""
+    return screen.convert("RGB").point([round(9 + v * 0.965) for v in range(256)] +
+                                       [round(11 + v * 0.96) for v in range(256)] +
+                                       [round(15 + v * 0.95) for v in range(256)])
+
+
+def add_sheen(image, x, y, w, h):
+    """A soft diagonal reflection and a bright top edge on glass at x, y, w, h."""
+    # Drawn twice as large, tilted, then cut from the middle: no hard edges
+    sheen = _gradient((w * 2, h * 2), [(0, 30), (0.38, 26), (0.5, 9), (0.6, 0), (1, 0)], horizontal=True)
+    sheen = sheen.rotate(-22, resample=Image.BICUBIC).crop((w // 2, h // 2, w // 2 + w, h // 2 + h))
+    sheen = sheen.filter(ImageFilter.GaussianBlur(4 * SCALE))
+    band = Image.new("RGBA", (w, h), (255, 255, 255, 0))
+    band.putalpha(sheen)
+    image.alpha_composite(band, (x, y))
+    image.alpha_composite(Image.new("RGBA", (w, max(1, SCALE)), (255, 255, 255, 70)), (x, y + round(0.6 * SCALE)))
+
+
+# ---- Case ----
+
+def in_case(screen, portrait=False):
+    """The screen in a black case like the CYD snap case: thin bezel on three
+    sides, a wider textured block over the board on the fourth."""
+    if portrait:
+        screen = screen.rotate(90, expand=True)  # draw the case in landscape, turn it back at the end
+    sw, sh = screen.size
+    u = SCALE
+    left, right, top, bottom = 22 * u, 80 * u, 19 * u, 19 * u
+    w, h = sw + left + right, sh + top + bottom
+    radius = 18 * u
+
+    big = 2  # supersampling for the case outline
+    mask = Image.new("L", (w * big, h * big), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, w * big - 1, h * big - 1], radius=radius * big, fill=255)
+    mask = mask.resize((w, h), Image.LANCZOS)
+
+    case = Image.new("RGB", (w, h), (22, 22, 22))
+    d = ImageDraw.Draw(case)
+    # Fine texture on the board cover, a groove between it and the screen part
+    rng = random.Random(1)
+    block_x = left + sw + 6 * u
+    noise = Image.new("L", (w - block_x, h))
+    noise.putdata([rng.randint(14, 40) for _ in range((w - block_x) * h)])
+    noise = noise.filter(ImageFilter.GaussianBlur(0.6))
+    case.paste(Image.merge("RGB", (noise, noise, noise)), (block_x, 0))
+    d.rectangle([block_x - 2 * u, 0, block_x - 1, h], fill=(12, 12, 12))
+    # Screen recess
+    d.rectangle([left - 3 * u, top - 3 * u, left + sw + 3 * u - 1, top + sh + 3 * u - 1], fill=(8, 8, 8))
+    case.paste(backlit(screen), (left, top))
+
+    # Light rim so the case stands out on dark backgrounds too
+    rim = Image.new("L", (w * big, h * big), 0)
+    ImageDraw.Draw(rim).rounded_rectangle([0, 0, w * big - 1, h * big - 1], radius=radius * big,
+                                          outline=255, width=2 * u * big // 2)
+    rim = rim.resize((w, h), Image.LANCZOS)
+    case.paste((58, 58, 58), (0, 0), rim)
+
+    result = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    result.paste(case, (0, 0), mask)
+    add_sheen(result, left - 3 * u, top - 3 * u, sw + 6 * u, sh + 6 * u)
+    if portrait:
+        result = result.rotate(-90, expand=True)
+    return on_canvas(result, portrait)
+
+
+# ---- Bare board ----
+#
+# Proportions of the real ESP32-2432S028R, front side, landscape with the USB
+# end on the right (1 mm = 320 / 57.6 display pixels): PCB 86 x 50 mm with
+# rounded corners and 3.2 mm mounting holes 4 mm from the edges; the touch
+# glass with the LCD covers the middle 68.7 mm (full height); the LCD sits
+# 3 mm from the left of the glass and has its wide border (ribbon side,
+# ~8 mm) on the right; PCB shows only on the two end strips, the left one
+# with the microSD slot and a small part, the right one with a few SMD parts.
+
+MM = 320 / 57.6
+BOARD_W, BOARD_H = 86 * MM, 50 * MM
+STRIP_LEFT, STRIP_RIGHT = 8.8 * MM, 8.5 * MM
+ACTIVE_X = STRIP_LEFT + 3.0 * MM       # left edge of the display area
+ACTIVE_Y = (BOARD_H - 240) / 2
+CANVAS_PAD = 16                         # room for the shadow (display pixels)
+CANVAS_W, CANVAS_H = BOARD_W + 2 * CANVAS_PAD, BOARD_H + 2 * CANVAS_PAD
+
+
+def _gradient(size, stops, horizontal=False):
+    """L image with a linear ramp through (position 0..1, value) stops."""
+    w, h = size
+    n = w if horizontal else h
+    values = []
+    for i in range(n):
+        t = i / max(1, n - 1)
+        for (t0, v0), (t1, v1) in zip(stops, stops[1:]):
+            if t0 <= t <= t1:
+                values.append(round(v0 + (v1 - v0) * (t - t0) / max(1e-6, t1 - t0)))
+                break
+    line = Image.new("L", (n, 1))
+    line.putdata(values)
+    return line.resize((w, h)) if horizontal else line.rotate(-90, expand=True).resize((w, h))
+
+
+def on_canvas(device, portrait=False):
+    """Centres a device picture on the shared canvas and adds a soft shadow."""
+    cw, ch = round(CANVAS_W * SCALE), round(CANVAS_H * SCALE)
+    if portrait:
+        cw, ch = ch, cw
+    canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    x = (cw - device.width) // 2
+    y = (ch - device.height) // 2
+    shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    alpha = device.getchannel("A").point(lambda a: a * 0.45)
+    shadow.paste((0, 0, 0, 255), (x, y + 4 * SCALE), alpha)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(6 * SCALE))
+    canvas.alpha_composite(shadow)
+    canvas.alpha_composite(device, (x, y))
+    return canvas
+
+
+def in_board(screen, portrait=False):
+    """The screen on a bare Cheap Yellow Display, drawn after the real board."""
+    if portrait:
+        screen = screen.rotate(90, expand=True)  # the board is drawn in landscape, turned at the end
+    big = 2
+    k = SCALE * big                     # px per display pixel while drawing
+    W, H = round(BOARD_W * k), round(BOARD_H * k)
+
+    def p(v):
+        return round(v * k)
+
+    def mm(v):
+        return v * MM
+
+    board = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(board)
+
+    # PCB: yellow solder mask, slightly darker rim, soft light from the top
+    d.rounded_rectangle([0, 0, W - 1, H - 1], radius=p(mm(3)), fill=(222, 178, 20))
+    d.rounded_rectangle([p(1), p(1), W - 1 - p(1), H - 1 - p(1)], radius=p(mm(3)) - p(1), fill=(246, 204, 38))
+    light = _gradient((W, H), [(0, 40), (0.5, 0), (1, 0)])
+    board.paste((255, 255, 235), (0, 0), Image.composite(light, Image.new("L", (W, H), 0), board.getchannel("A")))
+
+    # Faint copper traces and vias under the mask on the end strips
+    rng = random.Random(3)
+    trace = (232, 188, 30)
+    for x0, x1 in ((mm(1.5), STRIP_LEFT - mm(1)), (BOARD_W - STRIP_RIGHT + mm(1), BOARD_W - mm(1.5))):
+        for _ in range(7):
+            y = rng.uniform(mm(9), BOARD_H - mm(9))
+            xa = rng.uniform(x0, x1)
+            d.line([p(xa), p(y), p(xa), p(y + rng.uniform(mm(3), mm(10)))], fill=trace, width=p(0.9))
+        for _ in range(6):
+            cx, cy = rng.uniform(x0, x1), rng.uniform(mm(10), BOARD_H - mm(10))
+            d.ellipse([p(cx - 1.6), p(cy - 1.6), p(cx + 1.6), p(cy + 1.6)], fill=(190, 150, 30))
+            d.ellipse([p(cx - 0.7), p(cy - 0.7), p(cx + 0.7), p(cy + 0.7)], fill=(70, 55, 20))
+
+    # Mounting holes: tinned ring with a little shading, see-through hole
+    for cx, cy in [(mm(4), mm(4)), (mm(4), BOARD_H - mm(4)), (BOARD_W - mm(4), mm(4)),
+                   (BOARD_W - mm(4), BOARD_H - mm(4))]:
+        r_ring, r_hole = mm(2.9), mm(1.6)
+        d.ellipse([p(cx - r_ring), p(cy - r_ring), p(cx + r_ring), p(cy + r_ring)], fill=(176, 170, 150))
+        d.ellipse([p(cx - r_ring + 1), p(cy - r_ring + 1), p(cx + r_ring - 1.5), p(cy + r_ring - 1.5)],
+                  fill=(214, 210, 192))
+        d.ellipse([p(cx - r_hole), p(cy - r_hole), p(cx + r_hole), p(cy + r_hole)], fill=(0, 0, 0, 0))
+
+    # Left strip: microSD slot (black, sticks out a little at the edge) and a small part
+    sd = [p(-mm(0.6)), p(BOARD_H * 0.31), p(STRIP_LEFT - mm(2.2)), p(BOARD_H * 0.69)]
+    d.rounded_rectangle(sd, radius=p(1.5), fill=(26, 26, 28))
+    d.rounded_rectangle([sd[0] + p(1.2), sd[1] + p(1.2), sd[2] - p(1.2), sd[3] - p(1.2)], radius=p(1),
+                        fill=(38, 38, 42))
+    for i, mark_y in enumerate((0.38, 0.47, 0.56)):
+        d.rectangle([p(mm(2.2)), p(BOARD_H * mark_y), p(mm(2.2) + 7 - i * 1.5), p(BOARD_H * mark_y + 2.2)],
+                    fill=(200, 200, 196))
+    part_x, part_y = mm(3.6), BOARD_H * 0.77
+    d.rectangle([p(part_x - 3.5), p(part_y - 6), p(part_x + 3.5), p(part_y + 6)], fill=(232, 228, 218))
+    for dy in (-6, 4):
+        d.rectangle([p(part_x - 3.5), p(part_y + dy), p(part_x + 3.5), p(part_y + dy + 2)], fill=(196, 120, 50))
+
+    # Right strip: a few 0603 parts and pads
+    rx = BOARD_W - STRIP_RIGHT / 2
+    for i, py in enumerate((BOARD_H * 0.40, BOARD_H * 0.50, BOARD_H * 0.60)):
+        body = (40, 36, 34) if i != 1 else (150, 112, 70)
+        d.rectangle([p(rx - 2.4), p(py - 4.5), p(rx + 2.4), p(py + 4.5)], fill=(205, 205, 200))
+        d.rectangle([p(rx - 2.4), p(py - 2.8), p(rx + 2.4), p(py + 2.8)], fill=body)
+    for py in (BOARD_H * 0.30, BOARD_H * 0.70):
+        d.rectangle([p(rx - 3.5), p(py - 1.6), p(rx + 3.5), p(py + 1.6)], fill=(200, 160, 70))
+
+    # Touch glass over the LCD: clear, so its rim shows the PCB through it (amber)
+    glass = [p(STRIP_LEFT), p(0.4), p(BOARD_W - STRIP_RIGHT), H - p(0.4)]
+    d.rounded_rectangle(glass, radius=p(1.2), fill=(196, 150, 42))
+    d.rounded_rectangle([glass[0] + p(1.2), glass[1] + p(1.2), glass[2] - p(1.2), glass[3] - p(1.2)],
+                        radius=p(1), fill=(214, 168, 52))
+    # LCD panel: metal frame line, then the black mask around the display area
+    panel = [p(STRIP_LEFT + mm(0.9)), p(mm(1.0)), p(BOARD_W - STRIP_RIGHT - mm(1.6)), H - p(mm(1.0))]
+    d.rectangle(panel, fill=(92, 92, 96))
+    d.rectangle([panel[0] + p(1.4), panel[1] + p(1.4), panel[2] - p(1.4), panel[3] - p(1.4)], fill=(16, 17, 20))
+
+    board = board.resize((round(BOARD_W * SCALE), round(BOARD_H * SCALE)), Image.LANCZOS)
+
+    board.paste(backlit(screen), (round(ACTIVE_X * SCALE), round(ACTIVE_Y * SCALE)))
+
+    add_sheen(board, round(STRIP_LEFT * SCALE), 0, round((BOARD_W - STRIP_LEFT - STRIP_RIGHT) * SCALE),
+              round(BOARD_H * SCALE))
+
+    if portrait:
+        board = board.rotate(-90, expand=True)
+    return on_canvas(board, portrait)
+
+
+# ---- Touch zones (README "Using it") ----
+
+def touch_zones():
+    """The landscape player with the touch zones of touchScreen.h on top."""
+    base = player(LANDSCAPE, cover_art(0), "Paper Moons", "Lina Vogt", "Small Hours", 83, 225)
+    k = base.width / 320
+    layer = Image.new("RGBA", base.size, (0, 0, 0, 90))  # dims the screen so the zones stand out
+    d = ImageDraw.Draw(layer)
+    label_font = ImageFont.truetype(str(TTF), round(11 * k))
+    label_font.set_variation_by_axes([500])
+    zones = [  # x, y, w, h, label (TouchZones, landscape)
+        (0, 0, 120, 155, "Previous"),
+        (120, 0, 80, 155, "Play / Pause"),
+        (200, 0, 120, 155, "Next"),
+        (0, 155, 320, 20, None),
+        (0, 175, 320, 65, "Scroll"),
+    ]
+    for x, y, w, h, label in zones:
+        box = [round((x + 3) * k), round((y + 3) * k), round((x + w - 3) * k), round((y + h - 3) * k)]
+        if label is None:  # progress bar: not a button
+            continue
+        d.rounded_rectangle(box, radius=round(8 * k), fill=None, outline=YELLOW + (255,),
+                            width=round(1.5 * k))
+        tw = d.textlength(label, font=label_font)
+        if y == 0:
+            lx, ly = (box[0] + box[2]) / 2, box[1] + 14 * k
+        else:  # text area: label at the right end, clear of the centred lines
+            lx, ly = box[2] - tw / 2 - 12 * k, (box[1] + box[3]) / 2
+        d.rounded_rectangle([lx - tw / 2 - 7 * k, ly - 9 * k, lx + tw / 2 + 7 * k, ly + 9 * k], radius=round(9 * k),
+                            fill=YELLOW + (255,))
+        d.text((lx, ly), label, font=label_font, fill=INK, anchor="mm")
+    out = base.convert("RGBA")
+    out.alpha_composite(layer)
+    return out.convert("RGB")
+
+
+# ---- README parts in the look of the menu and the setup pages ----
+# Drawn as pictures because GitHub strips CSS and web fonts from READMEs.
+# Black card, Jost, red accent bar under headings, yellow number discs and
+# pill buttons, as in webStyle.h.
+
+CARD_W = 880   # CSS pixels, about the width of a GitHub README column
+HI = 2         # output pixels per CSS pixel (sharp on high-DPI screens)
+CS = HI * 3    # drawing scale (supersampled)
+
+
+def _jost(weight, size):
+    font = ImageFont.truetype(str(TTF), round(size * CS))
+    font.set_variation_by_axes([weight])
+    return font
+
+
+def _finish(image):
+    w, h = image.size
+    return image.resize((w * HI // CS, h * HI // CS), Image.LANCZOS)
+
+
+def _card(height, width=CARD_W):
+    image = Image.new("RGBA", (width * CS, height * CS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    d.rounded_rectangle([0, 0, width * CS - 1, height * CS - 1], radius=16 * CS, fill=INK)
+    return image, d
+
+
+def readme_hero():
+    image, d = _card(210)
+    d.text((40 * CS, 58 * CS), "Spotify DIY Thing Vibed", font=_jost(500, 50), fill=PAPER, anchor="ls")
+    d.rectangle([40 * CS, 80 * CS, 104 * CS, 87 * CS], fill=RED)
+    sub = _jost(400, 21)
+    d.text((40 * CS, 130 * CS), "What's playing on Spotify,", font=sub, fill=PAPER, anchor="ls")
+    d.text((40 * CS, 158 * CS), "on a cheap ESP32 touch screen.", font=sub, fill=MUTED, anchor="ls")
+    # The player's controls, as on the screen: previous, play disc, next
+    for i, name in enumerate(("ICON_PREVIOUS", None, "ICON_NEXT")):
+        cx = (CARD_W - 190 + i * 70) * CS
+        cy = 118 * CS
+        size = 56 * CS
+        mask = Image.new("L", (size, size), 0)
+        if name is None:
+            ICONS["ICON_DISC"](ImageDraw.Draw(mask), size / ICON_SIZE)
+            image.paste(PAPER, (cx - size // 2, cy - size // 2), mask)
+            mask = Image.new("L", (size, size), 0)
+            ICONS["ICON_PLAY"](ImageDraw.Draw(mask), size / ICON_SIZE)
+            image.paste(INK, (cx - size // 2, cy - size // 2), mask)
+        else:
+            ICONS[name](ImageDraw.Draw(mask), size / ICON_SIZE)
+            image.paste(PAPER, (cx - size // 2, cy - size // 2), mask)
+    return _finish(image)
+
+
+def readme_heading(title):
+    image, d = _card(88)
+    d.text((32 * CS, 50 * CS), title, font=_jost(500, 34), fill=PAPER, anchor="ls")
+    d.rectangle([32 * CS, 64 * CS, 80 * CS, 69 * CS], fill=RED)
+    return _finish(image)
+
+
+def readme_step(number, title):
+    image, d = _card(68)
+    cx, cy, r = 50 * CS, 34 * CS, 19 * CS
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=YELLOW)
+    d.text((cx, cy + 1 * CS), str(number), font=_jost(600, 22), fill=INK, anchor="mm")
+    d.text((86 * CS, 43 * CS), title, font=_jost(500, 26), fill=PAPER, anchor="ls")
+    return _finish(image)
+
+
+def readme_button(label, width=360):
+    height = 60
+    image = Image.new("RGBA", (width * CS, height * CS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(image)
+    d.rounded_rectangle([0, 0, width * CS - 1, height * CS - 1], radius=height * CS // 2, fill=YELLOW)
+    d.text((width * CS / 2, height * CS / 2 + 1 * CS), label, font=_jost(500, 23), fill=INK, anchor="mm")
+    return _finish(image)
+
+
+README_HEADINGS = {
+    "whats-new": "What's new in this fork",
+    "hardware": "Hardware",
+    "setup": "Setup",
+    "using-it": "Using it",
+    "settings-menu": "Settings menu",
+    "build": "Build from source",
+}
+README_STEPS = ["Create a Spotify app", "Flash the firmware", "Enter WiFi and Spotify details",
+                "Log in to Spotify"]
+
+
+def readme_parts():
+    parts = {"hero.png": readme_hero(), "install.png": readme_button("Install from your browser")}
+    for key, title in README_HEADINGS.items():
+        parts["h-%s.png" % key] = readme_heading(title)
+    for i, title in enumerate(README_STEPS, 1):
+        parts["step-%d.png" % i] = readme_step(i, title)
+    return parts
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    pictures = {
+        "player.png": in_board(player(LANDSCAPE, cover_art(0), "Paper Moons", "Lina Vogt", "Small Hours", 83, 225)),
+        "portrait.png": in_board(player(PORTRAIT, cover_art(3), "Northern Lines", "The Quiet Shapes", "Signals",
+                                        14, 278), portrait=True),
+        "settings.png": in_case(settings_menu()),
+        "screensaver.png": in_case(screensaver()),
+        "touch.png": in_board(touch_zones()),
+    }
+    for name, image in pictures.items():
+        path = OUT / name
+        image.save(path, optimize=True)
+        print("wrote", path, image.size)
+    (OUT / "readme").mkdir(exist_ok=True)
+    for name, image in readme_parts().items():
+        path = OUT / "readme" / name
+        # Flat colours: a palette keeps these small without visible loss
+        image.quantize(colors=64, method=Image.Quantize.FASTOCTREE).save(path, optimize=True)
+        print("wrote", path, image.size)
+
+
+if __name__ == "__main__":
+    main()
