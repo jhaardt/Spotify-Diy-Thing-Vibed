@@ -224,7 +224,7 @@ Both are on the back, in the corner below the ESP32 module. With the USB port on
 
 Press **BOOT**, or press **RST** twice within 10 seconds.
 
-**Or from the browser:** with the device plugged in over USB, open the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/) in Chrome or Edge, click **Open settings menu** (under *Settings menu*) and pick the port. The page restarts the device twice, like pressing RST twice, and the menu appears once it's back on WiFi. Close any serial monitor first. Handy when the device sits in a case and the buttons are hard to reach.
+**Or from the browser:** with the device plugged in over USB, open the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/) in Chrome or Edge, click **Open settings menu** (under *Settings menu*) and pick the port. The page presses BOOT for you through the USB connection and the menu opens right away. If the device doesn't react (for example because the menu was already open, and BOOT closed it), the page restarts it twice instead, like pressing RST twice, and the menu appears once it's back on WiFi. Close any serial monitor first. Handy when the device sits in a case and the buttons are hard to reach.
 
 The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Below them a small line shows when the firmware was built (e.g. *Built 2026-12-08 14:05*), so you can tell which version is installed. Tap the title bar (*Back* / *Close*) to go back or leave.
 

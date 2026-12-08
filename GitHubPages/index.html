@@ -341,7 +341,7 @@
 
       <button id="open-menu" class="btn outline" type="button">Open settings menu</button>
 
-      <p id="menu-status" class="hint" role="status">Plug the device in, close the installer dialog and any serial monitor, click and pick the port. The device restarts twice (like pressing RST twice) and shows the menu once it's back on WiFi.</p>
+      <p id="menu-status" class="hint" role="status">Plug the device in, close the installer dialog and any serial monitor, click and pick the port. The page presses the BOOT button for you and the menu opens right away. If that doesn't work, it restarts the device twice instead (like pressing RST twice) and the menu opens once it's back on WiFi.</p>
     </section>
 
     <footer>
@@ -352,32 +352,32 @@
   </main>
 
   <script>
-    // "Open settings menu": resets the board twice over Web Serial, which the
-    // firmware's double-reset detector (reset twice within 10 s) answers by
-    // opening the settings menu after start. Needs no firmware support beyond
-    // that, so it works with every installed version.
-    // On the CYD the USB chip's RTS line pulls EN (reset) low and DTR pulls
-    // IO0 (flash mode) low; DTR stays released so the board boots normally.
+    // "Open settings menu", without any firmware support (works with every
+    // installed version). On the CYD the USB chip's DTR line pulls IO0 (the
+    // BOOT button) low and RTS pulls EN (reset) low, through the usual
+    // two-transistor circuit; only one of them acts at a time.
+    //  1. Press BOOT: DTR on for 400 ms while the firmware runs. It polls the
+    //     button and logs "Settings menu opened". RTS stays off meanwhile:
+    //     a reset with IO0 low would start the flash mode.
+    //  2. No such line (menu was open and BOOT closed it, the device is still
+    //     starting, or older firmware): reset it twice; the double-reset
+    //     detector logs "Double reset detected" and opens the menu after start.
     (() => {
       const button = document.getElementById("open-menu");
       const status = document.getElementById("menu-status");
-      const MARKER = "Double reset detected"; // printed by setup() in SpotifyDiyThing.ino
+      const MENU_OPENED = "Settings menu opened";  // openMenu() in cheapYellowLCD.h
+      const DOUBLE_RESET = "Double reset detected"; // setup() in SpotifyDiyThing.ino
 
       if (!("serial" in navigator)) {
         button.disabled = true;
         status.textContent = window.isSecureContext
-          ? "Your browser can't talk to USB devices. Use Chrome or Edge on a desktop computer, or press RST on the back twice."
+          ? "Your browser can't talk to USB devices. Use Chrome or Edge on a desktop computer, or press BOOT on the back."
           : "Web Serial needs a secure connection. Open this page over https://.";
         return;
       }
 
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-
-      async function resetBoard(port) {
-        await port.setSignals({ dataTerminalReady: false, requestToSend: true }); // EN low
-        await sleep(100);
-        await port.setSignals({ dataTerminalReady: false, requestToSend: false }); // run
-      }
+      const release = { dataTerminalReady: false, requestToSend: false };
 
       button.addEventListener("click", async () => {
         let port;
@@ -388,9 +388,18 @@
         }
 
         button.disabled = true;
-        let seen = false;
+        let log = ""; // serial output since the last step started
         let reader = null;
         let reading = null;
+
+        const waitFor = async (text, ms) => {
+          for (let waited = 0; waited < ms; waited += 100) {
+            if (log.includes(text)) return true;
+            await sleep(100);
+          }
+          return log.includes(text);
+        };
+
         try {
           try {
             await port.open({ baudRate: 115200 });
@@ -398,48 +407,58 @@
             status.textContent = "Couldn't open the port. Close the installer dialog and any serial monitor, then try again.";
             return;
           }
-          await port.setSignals({ dataTerminalReady: false, requestToSend: false });
+          await port.setSignals(release);
 
-          // Watch the boot log for the detector's message
           reader = port.readable.getReader();
           const decoder = new TextDecoder();
-          let log = "";
           reading = (async () => {
             try {
               for (;;) {
                 const { value, done } = await reader.read();
                 if (done) break;
-                log = (log + decoder.decode(value, { stream: true })).slice(-2000);
-                if (log.includes(MARKER)) seen = true;
+                log = (log + decoder.decode(value, { stream: true })).slice(-4000);
               }
             } catch {
               // port closed or device unplugged
             }
           })();
 
-          // Usually the 2nd reset does it. Opening the port can reset the board
-          // by itself on some systems; then the 1st one already counts as the
-          // second, so stop as soon as the message shows up.
-          for (let attempt = 1; attempt <= 3 && !seen; attempt++) {
-            status.textContent = attempt === 1 ? "Restarting the device…" : "Restarting it again…";
-            await resetBoard(port);
-            for (let waited = 0; waited < 3000 && !seen; waited += 100) {
-              await sleep(100);
-            }
+          // 1. Press BOOT
+          status.textContent = "Pressing BOOT…";
+          await sleep(300);
+          log = "";
+          await port.setSignals({ dataTerminalReady: true, requestToSend: false }); // IO0 low
+          await sleep(400);
+          await port.setSignals(release);
+          if (await waitFor(MENU_OPENED, 1500)) {
+            status.textContent = "Done. The settings menu is open on the device.";
+            return;
           }
 
-          status.textContent = seen
-            ? "Done. The menu opens as soon as the device is back on WiFi."
-            : "The device didn't answer. Is this firmware installed? You can also press RST on the back twice within 10 seconds.";
+          // 2. Reset twice. Opening the port resets the board on some systems;
+          // then the first reset already counts as the second, so stop as soon
+          // as the detector's message shows up.
+          log = "";
+          for (let attempt = 1; attempt <= 3; attempt++) {
+            status.textContent = attempt === 1 ? "Restarting the device…" : "Restarting it again…";
+            await port.setSignals({ dataTerminalReady: false, requestToSend: true }); // EN low
+            await sleep(100);
+            await port.setSignals(release);
+            if (await waitFor(DOUBLE_RESET, 3000)) {
+              status.textContent = "Done. The menu opens as soon as the device is back on WiFi.";
+              return;
+            }
+          }
+          status.textContent = "The device didn't answer. Is this firmware installed? You can also press BOOT on the back.";
         } catch {
-          status.textContent = "Lost the connection to the device. Try again, or press RST on the back twice within 10 seconds.";
+          status.textContent = "Lost the connection to the device. Try again, or press BOOT on the back.";
         } finally {
           if (reader) {
             try { await reader.cancel(); } catch {}
             await reading;
             reader.releaseLock();
           }
-          try { await port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch {}
+          try { await port.setSignals(release); } catch {}
           try { await port.close(); } catch {}
           button.disabled = false;
         }

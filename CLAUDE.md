@@ -57,8 +57,9 @@ DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (Platf
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
 GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in); its
-                              "Open settings menu" button pulses RST twice over Web Serial (double-reset detector)
-                              and waits for "Double reset detected" in the boot log: keep that log line
+                              "Open settings menu" button presses BOOT over Web Serial (DTR pulls IO0 low) and waits for
+                              "Settings menu opened"; otherwise pulses RST twice and waits for "Double reset detected".
+                              Keep both log lines
 images/                       README / flasher page pictures, drawn by scripts/render_readme_images.py
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)
