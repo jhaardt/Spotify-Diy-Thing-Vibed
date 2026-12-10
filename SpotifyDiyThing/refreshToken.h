@@ -383,11 +383,6 @@ static bool validAppValue(const char *value)
   return true;
 }
 
-static bool haveAppDetails()
-{
-  return validAppValue(clientIdRefresh) && clientSecretRefresh[0] != '\0';
-}
-
 // Appends to the page buffer; false once it is full
 static bool appendPage(char *page, size_t capacity, size_t &length, const char *format, ...)
 {
@@ -406,66 +401,52 @@ static bool appendPage(char *page, size_t capacity, size_t &length, const char *
   return true;
 }
 
+// One page, all steps at once, in one form: the app details (1), the
+// Redirect URI to add (2), then "Log in with Spotify" (3) or "Use this token".
+// Both buttons save the app details first (handleSetupForm).
 void handleRoot()
 {
   static char webpage[4096];
-  const char scope[] = "user-read-playback-state%20user-modify-playback-state";
-  const bool appSaved = haveAppDetails();
+  const bool secretSaved = clientSecretRefresh[0] != '\0';
   size_t length = 0;
-
-  appendPage(webpage, sizeof(webpage), length,
-             "<!DOCTYPE html><html><head><meta charset='utf-8'>"
-             "<meta name='viewport' content='width=device-width,initial-scale=1'>"
-             "<title>Connect Spotify</title>%s</head><body><div class='wrap'>"
-             "<h1>Connect Spotify</h1><h3>Spotify DIY Thing</h3>"
-             "<div class='step'><span class='n'>1</span><div>Create an app in the "
-             "<a href='https://developer.spotify.com/dashboard' target='_blank' rel='noopener'>Spotify Developer Dashboard</a> "
-             "and enter its details:</div></div>"
-             "<form method='post' action='/app'>"
-             "<label for='cid'>Client ID</label>"
-             "<input id='cid' name='clientId' maxlength='40' autocomplete='off' value='%s' required>"
-             "<label for='csec'>Client secret</label>"
-             "<input id='csec' name='clientSecret' type='password' maxlength='40' autocomplete='off' placeholder='%s'%s>"
-             "<button class='%s' type='submit'>Save app details</button></form>",
-             WEB_STYLE_LINK,
-             validAppValue(clientIdRefresh) ? clientIdRefresh : "",
-             appSaved ? "Saved. Leave empty to keep it" : "Client secret",
-             appSaved ? "" : " required",
-             appSaved ? "btn2" : "btn");
-
-  if (!appSaved)
-  {
-    appendPage(webpage, sizeof(webpage), length,
-               "<p class='note'>The next steps appear once the app details are saved.</p>");
-  }
-  else
-  {
-    appendPage(webpage, sizeof(webpage), length,
-               "<div class='step'><span class='n'>2</span><div>In the app's <b>Settings</b>, "
-               "add this <b>Redirect URI</b> and save:</div></div>"
-               "<span class='value' id='uri'>%s</span>"
-               "<button class='btn2' onclick='copyUri(this)'>Copy</button>"
-               "<div class='step'><span class='n'>3</span><div>Log in and allow access.</div></div>"
-               "<a class='btn' href='https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s&scope=%s'>"
-               "Log in with Spotify</a>"
-               "<p class='note'>Your browser then warns about the certificate, because the device uses its own. "
-               "Check you're on your home network and continue.</p>"
-               "<hr><h4>Already have a refresh token?</h4>"
-               "<form method='post' action='/token'>"
-               "<input name='refreshToken' maxlength='399' autocomplete='off' placeholder='Refresh token' required>"
-               "<button class='btn2' type='submit'>Use this token</button></form>"
-               "<p class='note'>It must come from the same Spotify app (Client ID).</p>",
-               callbackURIPlain, clientIdRefresh, callbackURI, scope);
-  }
 
   const bool complete = appendPage(
       webpage, sizeof(webpage), length,
-      "</div><script>"
+      "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+      "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+      "<title>Connect Spotify</title>%s</head><body><div class='wrap'>"
+      "<h1>Connect Spotify</h1><h3>Spotify DIY Thing</h3>"
+      "<form method='post' action='/setup'>"
+      "<div class='step'><span class='n'>1</span><div>Create an app in the "
+      "<a href='https://developer.spotify.com/dashboard' target='_blank' rel='noopener'>Spotify Developer Dashboard</a> "
+      "and enter its details:</div></div>"
+      "<label for='cid'>Client ID</label>"
+      "<input id='cid' name='clientId' maxlength='40' autocomplete='off' value='%s' required>"
+      "<label for='csec'>Client secret</label>"
+      "<input id='csec' name='clientSecret' type='password' maxlength='40' autocomplete='off' placeholder='%s'%s>"
+      "<div class='step'><span class='n'>2</span><div>In the app's <b>Settings</b>, "
+      "add this <b>Redirect URI</b> and save:</div></div>"
+      "<span class='value' id='uri'>%s</span>"
+      "<button class='btn2' type='button' onclick='copyUri(this)'>Copy</button>"
+      "<div class='step'><span class='n'>3</span><div>Log in and allow access.</div></div>"
+      "<button type='submit' name='action' value='login'>Log in with Spotify</button>"
+      "<p class='note'>Your browser then warns about the certificate, because the device uses its own. "
+      "Check you're on your home network and continue.</p>"
+      "<hr><h4>Already have a refresh token?</h4>"
+      "<p class='note'>Instead of step 3. It must come from the same Spotify app (Client ID).</p>"
+      "<input name='refreshToken' maxlength='399' autocomplete='off' placeholder='Refresh token'>"
+      "<button class='btn2' type='submit' name='action' value='token'>Use this token</button>"
+      "</form></div><script>"
       "function copyUri(b){var r=document.createRange();r.selectNodeContents(document.getElementById('uri'));"
       "var s=getSelection();s.removeAllRanges();s.addRange(r);var ok=false;"
       "try{ok=document.execCommand('copy')}catch(e){}"
       "b.textContent=ok?'Copied':'Selected, copy it now'}"
-      "</script></body></html>");
+      "</script></body></html>",
+      WEB_STYLE_LINK,
+      validAppValue(clientIdRefresh) ? clientIdRefresh : "",
+      secretSaved ? "Saved. Leave empty to keep it" : "Client secret",
+      secretSaved ? "" : " required",
+      callbackURIPlain);
   if (!complete)
   {
     Serial.println("Setup page too long");
@@ -488,9 +469,9 @@ static void sendHttpPage(int code, const char *heading, const char *message)
   server.send(code, "text/html", page);
 }
 
-// "Save app details" form: Client ID and secret, saved right away. An empty
-// secret keeps the saved one. Never logged.
-void handleAppForm()
+// Client ID and secret from the form, saved right away. An empty secret
+// keeps the saved one. Never logged. False (error page sent) if invalid.
+static bool saveAppDetailsFromForm()
 {
   String id = server.arg("clientId");
   String secret = server.arg("clientSecret");
@@ -501,15 +482,21 @@ void handleAppForm()
   {
     sendHttpPage(400, "Something went wrong",
                  "That doesn't look like a Client ID. <a href='/'>Back to the setup page</a>");
-    return;
+    return false;
   }
   if (secret.length() == 0 ? clientSecretRefresh[0] == '\0' : !validAppValue(secret.c_str()))
   {
     sendHttpPage(400, "Something went wrong",
                  "That doesn't look like a Client secret. <a href='/'>Back to the setup page</a>");
-    return;
+    return false;
   }
 
+  const bool changed = strcmp(id.c_str(), clientIdRefresh) != 0 ||
+                       (secret.length() > 0 && strcmp(secret.c_str(), clientSecretRefresh) != 0);
+  if (!changed)
+  {
+    return true;
+  }
   // A refresh token belongs to one Spotify app
   if (strcmp(id.c_str(), clientIdRefresh) != 0)
   {
@@ -523,22 +510,12 @@ void handleAppForm()
   }
   saveAppDetails();
   Serial.println("Spotify app details saved");
-
-  server.sendHeader("Location", "/");
-  server.send(303, "text/plain", "");
+  return true;
 }
 
-// "Already have a refresh token?" form on the setup page. The token is
-// checked with Spotify before it is kept, and never logged.
-void handleTokenForm()
+// The pasted refresh token: checked with Spotify before it is kept, never logged
+static void useTokenFromForm()
 {
-  if (!haveAppDetails())
-  {
-    sendHttpPage(400, "Something went wrong",
-                 "Save the Spotify app details first. <a href='/'>Back to the setup page</a>");
-    return;
-  }
-
   String token = server.arg("refreshToken");
   token.trim();
   if (token.length() == 0 || token.length() >= sizeof(refreshToken))
@@ -563,6 +540,30 @@ void handleTokenForm()
                "The device is logged in to Spotify and shows what you're playing. You can close this page.");
 }
 
+// The setup page's form: save the app details, then either check the pasted
+// token or send the browser on to Spotify's login
+void handleSetupForm()
+{
+  if (!saveAppDetailsFromForm())
+  {
+    return;
+  }
+
+  if (server.arg("action") == "token")
+  {
+    useTokenFromForm();
+    return;
+  }
+
+  static char authorizeUrl[400];
+  snprintf(authorizeUrl, sizeof(authorizeUrl),
+           "https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s"
+           "&scope=user-read-playback-state%%20user-modify-playback-state",
+           clientIdRefresh, callbackURI);
+  server.sendHeader("Location", authorizeUrl);
+  server.send(303, "text/plain", "");
+}
+
 void handleNotFound()
 {
   server.send(404, "text/plain", "File Not Found");
@@ -584,8 +585,7 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId, char *cl
   Serial.printf("Spotify Redirect URI: https://%s/callback/\n", deviceIP.c_str());
 
   server.on("/", handleRoot);
-  server.on("/app", HTTP_POST, handleAppForm);
-  server.on("/token", HTTP_POST, handleTokenForm);
+  server.on("/setup", HTTP_POST, handleSetupForm);
   addWebStyleRoutes(server);
   server.onNotFound(handleNotFound);
   server.begin();

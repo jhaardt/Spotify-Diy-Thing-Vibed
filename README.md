@@ -177,9 +177,9 @@ The setup page opens automatically. Tap **Configure WiFi**, choose your WiFi (2.
 <img src="images/readme/step-4.png" width="100%" alt="Step 4: Log in to Spotify">
 
 1. On a phone or PC in the same network, open the address shown on the screen (e.g. `192.168.0.187`).
-2. Enter the **Client ID** and **Client secret** from step 1 and tap **Save app details**.
-3. The page now shows the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
-4. Tap **Log in with Spotify** and allow access.
+2. Enter the **Client ID** and **Client secret** from step 1.
+3. Below them is the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
+4. Tap **Log in with Spotify** (this also saves the app details) and allow access.
 5. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
 
 > [!IMPORTANT]
