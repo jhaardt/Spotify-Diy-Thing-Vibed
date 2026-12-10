@@ -56,7 +56,9 @@ fonts/Jost/                   Source font (SIL OFL) for uiAssets.h
 DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (PlatformIO uses build_flags)
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
-GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in); its
+GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in, and writes build.json:
+                              build time, commit, subject; shown under the install button, the commit is also
+                              appended to the manifest's file paths against stale caches); its
                               "Open settings menu" button sends "menu\n" over Web Serial until the firmware answers
                               "Settings menu opened" / "Settings menu already open" (handleSerialCommands in the .ino);
                               "Refreshing Access Tokens" marks the end of setup. Keep these log lines in sync with the page.

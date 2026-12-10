@@ -162,6 +162,11 @@
 
     .hint { margin: 18px 0 0; font-size: 15px; color: var(--muted); }
 
+    /* The firmware the button installs (build.json, written by the deploy) */
+    .build { margin: 14px 0 0; font-size: 15px; color: var(--muted); }
+    .build strong { color: var(--paper); font-weight: 500; }
+    .build code { color: var(--yellow); }
+
     /* Steps */
     ol.steps {
       list-style: none;
@@ -325,6 +330,7 @@
       </esp-web-install-button>
 
       <p class="hint">Close anything else using the port (e.g. a serial monitor) first. Choose <em>erase</em> if the board ran other firmware before.</p>
+      <p id="build-info" class="build" hidden></p>
     </section>
 
     <h2>Then</h2>
@@ -352,6 +358,42 @@
   </main>
 
   <script>
+    // Which firmware the install button flashes: build.json is written by the
+    // deploy (build-deploy-webflash.yml) next to the firmware, and fetched
+    // without the cache so it always names the build that's online. The same
+    // time shows under the tiles of the device's settings menu.
+    (async () => {
+      const el = document.getElementById("build-info");
+      let info;
+      try {
+        const response = await fetch("build.json", { cache: "no-store" });
+        if (!response.ok) return;
+        info = await response.json();
+      } catch {
+        return;
+      }
+      if (!info || !info.built) return;
+
+      el.append("Installs the latest build: ", Object.assign(document.createElement("strong"), { textContent: info.built }));
+      if (info.commit) {
+        // A cached manifest could point at the previous build's files
+        const installButton = document.querySelector("esp-web-install-button");
+        const manifest = "ESPWebTools/cyd/manifest.json?v=" + info.commit.slice(0, 7);
+        installButton.setAttribute("manifest", manifest);
+        installButton.manifest = manifest; // the element may have read the attribute already
+        const link = Object.assign(document.createElement("a"), {
+          href: "https://github.com/jhaardt/Spotify-Diy-Thing-Vibed/commit/" + info.commit,
+          target: "_blank",
+          rel: "noopener",
+        });
+        link.append(Object.assign(document.createElement("code"), { textContent: info.commit.slice(0, 7) }));
+        el.append(" · ", link);
+        if (info.subject) el.append(" " + info.subject);
+      }
+      el.append(". The device's settings menu shows its own build time under the tiles.");
+      el.hidden = false;
+    })();
+
     // "Open settings menu": send "menu" + newline every 0.7 s. The firmware
     // reads serial in loop() and answers "Settings menu opened" or "... already
     // open" (handleSerialCommands in SpotifyDiyThing.ino). Nothing answers while

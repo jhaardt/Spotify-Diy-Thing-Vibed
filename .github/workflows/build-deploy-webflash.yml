@@ -57,6 +57,11 @@ jobs:
       - name: Generate TLS credentials for the OAuth callback
         run: python scripts/generate_tls_credentials.py 192.168.5.177
 
+      # Taken right before compiling, so it matches (within a minute) the
+      # "Built ..." line in the device's settings menu (__DATE__/__TIME__, UTC here)
+      - name: Note the build time
+        run: echo "BUILD_TIME=$(date -u '+%Y-%m-%d %H:%M')" >> "$GITHUB_ENV"
+
       #Build CYD
       - name: Build CYD
         run: platformio run -e cyd
@@ -70,16 +75,24 @@ jobs:
         run: |
           mkdir GitHubPages/ESPWebTools/cyd
 
-          # Copy the manifest file for the CYD
-          cp GitHubPages/ESPWebTools/manifest.json GitHubPages/ESPWebTools/cyd
+          # Manifest for the CYD: the build as its version (shown in the install
+          # dialog) and the commit on every file, so browsers can't reuse an
+          # older cached firmware
+          SHORT_SHA="${GITHUB_SHA::7}"
+          jq --arg version "$BUILD_TIME UTC ($SHORT_SHA)" --arg sha "$SHORT_SHA" \
+            '.version = $version | .builds[].parts[].path |= . + "?v=" + $sha' \
+            GitHubPages/ESPWebTools/manifest.json > GitHubPages/ESPWebTools/cyd/manifest.json
 
           cp .pio/build/cyd/bootloader.bin GitHubPages/ESPWebTools/cyd
           cp .pio/build/cyd/partitions.bin GitHubPages/ESPWebTools/cyd
           cp /home/runner/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin GitHubPages/ESPWebTools/cyd
           cp .pio/build/cyd/firmware.bin GitHubPages/ESPWebTools/cyd
 
-          # Build time for the README's "Latest build" badge (shields.io reads it)
-          echo "{\"built\": \"$(date -u '+%Y-%m-%d %H:%M') UTC\"}" > GitHubPages/build.json
+          # The build the flasher installs: the README's "Latest build" badge
+          # reads "built" (shields.io), the flasher page shows all of it
+          jq -n --arg built "$BUILD_TIME UTC" --arg commit "$GITHUB_SHA" \
+            --arg subject "$(git log -1 --format=%s)" \
+            '{built: $built, commit: $commit, subject: $subject}' > GitHubPages/build.json
 
           # Photos shown on the page (kept once, in the repo's images/ folder)
           cp -r images GitHubPages/
