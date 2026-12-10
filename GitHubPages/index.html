@@ -427,7 +427,8 @@
           await releaseLines(port);
 
           // Ask the firmware: "menu" + newline, repeated until it answers.
-          // It reads serial in loop(), so nothing answers while it starts up
+          // It reads serial in loop() and on the setup screens (WiFi setup,
+          // Spotify login), so nothing answers while it starts up
           // (also after a restart caused by opening the port).
           const answered = () => log.includes(MENU_OPENED) || log.includes(MENU_ALREADY_OPEN);
           const booting = () => log.lastIndexOf("rst:0x") > log.lastIndexOf(SETUP_DONE);
@@ -461,7 +462,7 @@
             return;
           }
 
-          status.textContent = "The device didn't answer. Is it running (not in WiFi setup or the Spotify login)? You can also press BOOT on the back.";
+          status.textContent = "The device didn't answer. Is it switched on and running? You can also press BOOT on the back.";
         } catch {
           status.textContent = "Lost the connection to the device. Try again, or press BOOT on the back.";
         } finally {

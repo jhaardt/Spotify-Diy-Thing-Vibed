@@ -70,6 +70,10 @@ WiFiClientSecure client;
 #include "yieldingClient.h"
 YieldingClient spotifyNet(client); // what SpotifyArduino talks through (see yieldingClient.h)
 
+// Called from the waiting loops of the WiFi setup page and the Spotify login
+// (WifiManagerHandler.h, refreshToken.h) so the settings menu opens there too
+void serviceSetupScreen();
+
 //------- Replace the following! ------
 
 // Country code, including this is advisable
@@ -249,6 +253,14 @@ void handleSerialCommands()
       spotifyDisplay->openSettingsMenu(); // logs "Settings menu opened"
     }
   }
+}
+
+// While a setup screen waits for the user: BOOT, a tap on "Menu" or "menu"
+// over serial opens the settings menu, as on the player screen
+void serviceSetupScreen()
+{
+  handleSerialCommands();
+  spotifyDisplay->serviceSetupScreen();
 }
 
 void loop()

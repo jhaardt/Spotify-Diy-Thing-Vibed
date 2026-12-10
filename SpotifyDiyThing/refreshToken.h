@@ -366,7 +366,7 @@ static void stopHttpsCallbackServer()
 
 void handleRoot()
 {
-  static char webpage[2300];
+  static char webpage[2800];
   const char scope[] = "user-read-playback-state%20user-modify-playback-state";
 
   const char *webpageTemplate =
@@ -384,6 +384,11 @@ void handleRoot()
       "Log in with Spotify</a>"
       "<p class='note'>Your browser then warns about the certificate, because the device uses its own. "
       "Check you're on your home network and continue.</p>"
+      "<hr><h4>Already have a refresh token?</h4>"
+      "<form method='post' action='/token'>"
+      "<input name='refreshToken' maxlength='399' autocomplete='off' placeholder='Refresh token' required>"
+      "<button class='btn2' type='submit'>Use this token</button></form>"
+      "<p class='note'>It must come from the same Spotify app (Client ID).</p>"
       "</div><script>"
       "function copyUri(b){var r=document.createRange();r.selectNodeContents(document.getElementById('uri'));"
       "var s=getSelection();s.removeAllRanges();s.addRange(r);var ok=false;"
@@ -402,6 +407,47 @@ void handleRoot()
   server.send(200, "text/html", webpage);
 }
 
+// A small page on the HTTP server, in the style of the setup page
+static void sendHttpPage(int code, const char *heading, const char *message)
+{
+  static char page[1024];
+  snprintf(page, sizeof(page),
+           "<!DOCTYPE html><html><head><meta charset='utf-8'>"
+           "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+           "<title>Spotify DIY Thing</title>%s</head><body><div class='wrap'>"
+           "<h1>%s</h1><h3>Spotify DIY Thing</h3><p>%s</p></div></body></html>",
+           WEB_STYLE_LINK, heading, message);
+  server.send(code, "text/html", page);
+}
+
+// "Already have a refresh token?" form on the setup page. The token is
+// checked with Spotify before it is kept, and never logged.
+void handleTokenForm()
+{
+  String token = server.arg("refreshToken");
+  token.trim();
+  if (token.length() == 0 || token.length() >= sizeof(refreshToken))
+  {
+    sendHttpPage(400, "Something went wrong",
+                 "That doesn't look like a refresh token. <a href='/'>Back to the setup page</a>");
+    return;
+  }
+
+  spotify_refresh->setRefreshToken(token.c_str());
+  if (!spotify_refresh->refreshAccessToken())
+  {
+    sendHttpPage(400, "Something went wrong",
+                 "Spotify didn't accept this token. Check it belongs to the same Spotify app (Client ID). "
+                 "<a href='/'>Back to the setup page</a>");
+    return;
+  }
+
+  memcpy(refreshToken, token.c_str(), token.length() + 1);
+  haveRefreshToken = true;
+  sendHttpPage(200, "All set",
+               "The device is logged in to Spotify and shows what you're playing. You can close this page.");
+}
+
 void handleNotFound()
 {
   server.send(404, "text/plain", "File Not Found");
@@ -418,6 +464,7 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
   Serial.printf("Spotify Redirect URI: https://%s/callback/\n", deviceIP.c_str());
 
   server.on("/", handleRoot);
+  server.on("/token", HTTP_POST, handleTokenForm);
   addWebStyleRoutes(server);
   server.onNotFound(handleNotFound);
   server.begin();
@@ -433,6 +480,7 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
   while(!haveRefreshToken){
     server.handleClient();
     serviceHttpsCallback();
+    serviceSetupScreen(); // settings menu (SpotifyDiyThing.ino)
     delay(1);
   }
 
@@ -440,6 +488,7 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId){
   const unsigned long loggedInAt = millis();
   while (millis() - loggedInAt < 5000)
   {
+    server.handleClient(); // the token form's result page is served over HTTP
     serviceHttpsCallback();
     delay(1);
   }

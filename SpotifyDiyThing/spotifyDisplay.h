@@ -104,6 +104,8 @@ class SpotifyDisplay {
     // only update state while it is open. Optional.
     virtual bool isMenuActive() { return false; }
     virtual void openSettingsMenu() {} // double reset at start (SpotifyDiyThing.ino)
+    // Input while the WiFi setup or Spotify login screen is shown (settings menu)
+    virtual void serviceSetupScreen() {}
 
     bool setAlbumArtUrl(const char* albumArtUrl){
       if (albumArtUrl == NULL)

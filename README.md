@@ -170,12 +170,13 @@ The setup page opens automatically. Tap **Configure WiFi**, then enter:
 
 - your WiFi (2.4 GHz only)
 - the Client ID and Client secret from step 1
-- leave *refresh token* empty
 
 Save. The device restarts.
 
 > [!TIP]
-> Need this page again later? Press **BOOT** (or the reset button **twice** within 10 seconds) and choose *WiFi → Open WiFi setup*. If the device can't connect to your WiFi, this page opens by itself.
+> Need this page again later? Press **BOOT** (or the reset button **twice** within 10 seconds) and choose *WiFi → Open WiFi setup*. If the device can't connect to your WiFi, this page opens by itself. The page is only on the device's own network `SpotifyDIY`, at `192.168.4.1`; it isn't reachable through your home WiFi.
+>
+> The settings menu also opens while this screen or the Spotify login is shown: tap **Menu** at the top right or press **BOOT**.
 
 <a name="step-4"></a>
 <img src="images/readme/step-4.png" width="100%" alt="Step 4: Log in to Spotify">
@@ -187,6 +188,8 @@ Save. The device restarts.
 
 > [!IMPORTANT]
 > **Done.** The page says *All set*, and the screen shows what you're playing.
+
+Already have a refresh token for the same Spotify app (e.g. from an earlier setup)? Paste it under *Already have a refresh token?* on the same page instead of logging in. The device checks it with Spotify before saving it.
 
 The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again* at the bottom, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
 

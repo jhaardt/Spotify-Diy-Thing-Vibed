@@ -242,6 +242,7 @@ public:
 
   void showDefaultScreen()
   {
+    setupScreen = SETUP_SCREEN_NONE;
     if (currentRotation != userRotation)
     {
       applyRotation(userRotation);
@@ -543,24 +544,62 @@ public:
   void drawWifiManagerMessage(WiFiManager *myWiFiManager)
   {
     Serial.println("Entered Conf Mode");
-    drawSetupScreen("WiFi setup");
-    drawUiText(FONT_BODY, "Connect to this WiFi network:", 16, 52, UI_PAPER);
-    drawUiText(FONT_TITLE, myWiFiManager->getConfigPortalSSID(), 16, 72, UI_YELLOW);
-    drawUiText(FONT_BODY, "Password:", 16, 106, UI_PAPER);
-    drawUiText(FONT_TITLE, "thing123", 16, 126, UI_YELLOW);
-    drawUiText(FONT_BODY, "If the setup page doesn't open, go to:", 16, 166, UI_MUTED);
-    drawUiText(FONT_TITLE, WiFi.softAPIP().toString(), 16, 186, UI_YELLOW);
+    snprintf(wifiPortalSsid, sizeof(wifiPortalSsid), "%s", myWiFiManager->getConfigPortalSSID().c_str());
+    setupScreen = SETUP_SCREEN_WIFI;
+    drawWifiSetupScreen();
   }
 
   void drawRefreshTokenMessage()
   {
     Serial.println("Refresh Token Mode");
-    drawSetupScreen("Connect Spotify");
-    drawUiText(FONT_BODY, "This device needs permission to use", 16, 52, UI_PAPER);
-    drawUiText(FONT_BODY, "your Spotify account.", 16, 72, UI_PAPER);
-    drawUiText(FONT_BODY, "On a phone or PC on the same network,", 16, 106, UI_PAPER);
-    drawUiText(FONT_BODY, "open this address and follow the steps:", 16, 126, UI_PAPER);
-    drawUiText(FONT_TITLE, WiFi.localIP().toString(), 16, 160, UI_YELLOW);
+    setupScreen = SETUP_SCREEN_SPOTIFY;
+    drawSpotifySetupScreen();
+  }
+
+  // BOOT, or a tap on the "Menu" pill, opens the settings menu over the
+  // setup screen; closing it shows the setup screen again
+  void serviceSetupScreen()
+  {
+    if (setupScreen == SETUP_SCREEN_NONE)
+    {
+      return;
+    }
+    bool bootPressed = pollBootButton();
+    if (menuActive)
+    {
+      if (bootPressed)
+      {
+        closeMenu();
+      }
+      else
+      {
+        updateMenu();
+      }
+      return;
+    }
+    if (bootPressed)
+    {
+      openMenu();
+      return;
+    }
+
+    if (waitForTouchRelease)
+    {
+      if (ts.touched())
+      {
+        return;
+      }
+      waitForTouchRelease = false;
+    }
+    if (ts.touched())
+    {
+      CYD28_TS_Point p = ts.getPointScaled();
+      waitForTouchRelease = true;
+      if (p.y < MENU_TOP && p.x >= screenWidth - 100)
+      {
+        openMenu();
+      }
+    }
   }
 
   void startScreensaver()
@@ -673,6 +712,64 @@ private:
   MenuPage menuPage = MENU_PAGE_MAIN;
   bool settingsChanged = false;
 
+  // Setup screen shown while setup() waits (the menu can open over it).
+  // The polling task isn't running yet then, so the menu has no devices.
+  enum SetupScreen
+  {
+    SETUP_SCREEN_NONE,    // player screen
+    SETUP_SCREEN_WIFI,    // WiFiManager portal
+    SETUP_SCREEN_SPOTIFY, // Spotify login (refreshToken.h)
+  };
+  SetupScreen setupScreen = SETUP_SCREEN_NONE;
+  char wifiPortalSsid[33] = "";
+
+  bool inSetup()
+  {
+    return setupScreen != SETUP_SCREEN_NONE;
+  }
+
+  void drawWifiSetupScreen()
+  {
+    drawSetupScreen("WiFi setup");
+    drawSetupMenuButton();
+    drawUiText(FONT_BODY, "Connect to this WiFi network:", 16, 52, UI_PAPER);
+    drawUiText(FONT_TITLE, wifiPortalSsid, 16, 72, UI_YELLOW);
+    drawUiText(FONT_BODY, "Password:", 16, 106, UI_PAPER);
+    drawUiText(FONT_TITLE, "thing123", 16, 126, UI_YELLOW);
+    drawUiText(FONT_BODY, "If the setup page doesn't open, go to:", 16, 166, UI_MUTED);
+    drawUiText(FONT_TITLE, WiFi.softAPIP().toString(), 16, 186, UI_YELLOW);
+  }
+
+  void drawSpotifySetupScreen()
+  {
+    drawSetupScreen("Connect Spotify");
+    drawSetupMenuButton();
+    drawUiText(FONT_BODY, "This device needs permission to use", 16, 52, UI_PAPER);
+    drawUiText(FONT_BODY, "your Spotify account.", 16, 72, UI_PAPER);
+    drawUiText(FONT_BODY, "On a phone or PC on the same network,", 16, 106, UI_PAPER);
+    drawUiText(FONT_BODY, "open this address and follow the steps:", 16, 126, UI_PAPER);
+    drawUiText(FONT_TITLE, WiFi.localIP().toString(), 16, 160, UI_YELLOW);
+  }
+
+  // Same pill as the menu's "Back" / "Close"
+  void drawSetupMenuButton()
+  {
+    tft.fillSmoothRoundRect(screenWidth - 88, 6, 80, 34, 17, UI_TRACK, UI_INK);
+    drawUiText(FONT_BODY, "Menu", screenWidth - 48, 23, UI_PAPER, MC_DATUM, UI_TRACK);
+  }
+
+  void redrawSetupScreen()
+  {
+    if (setupScreen == SETUP_SCREEN_WIFI)
+    {
+      drawWifiSetupScreen();
+    }
+    else
+    {
+      drawSpotifySetupScreen();
+    }
+  }
+
   // Nothing of the player screen may be drawn (state is still kept)
   bool playerHidden()
   {
@@ -763,6 +860,10 @@ private:
     coverFlashActive = false;
     buttonHighlightActive = false;
 
+    if (currentRotation != userRotation)
+    {
+      applyRotation(userRotation); // setup screens may have turned to landscape
+    }
     menuActive = true;
     menuPage = MENU_PAGE_MAIN;
     settingsChanged = false;
@@ -781,13 +882,18 @@ private:
     menuActive = false;
     waitForTouchRelease = ts.touched();
     noteUserActivity();
+    if (inSetup())
+    {
+      redrawSetupScreen();
+      return;
+    }
     redrawPlayerScreen();
     restorePlaybackOverlay();
   }
 
   void updateMenu()
   {
-    if (menuPage == MENU_PAGE_SPOTIFY)
+    if (menuPage == MENU_PAGE_SPOTIFY && !inSetup())
     {
       updateDevicePage();
     }
@@ -855,19 +961,38 @@ private:
     }
 
     case MENU_PAGE_SPOTIFY:
-      handleDevicePageTap(x, y);
+      if (!inSetup())
+      {
+        handleDevicePageTap(x, y);
+      }
+      else if (actionButtonTapped(y))
+      {
+        // Already on the Spotify login: just show it again
+        if (setupScreen == SETUP_SCREEN_SPOTIFY)
+        {
+          closeMenu();
+        }
+        else
+        {
+          runRestartAction(BOOT_ACTION_SPOTIFY_LOGIN);
+        }
+      }
       break;
 
     case MENU_PAGE_WIFI:
-    {
-      int bx, by, bw, bh;
-      actionButtonRect(bx, by, bw, bh);
-      if (y >= by - 8 && y < by + bh + 8)
+      if (actionButtonTapped(y))
       {
-        runRestartAction(BOOT_ACTION_WIFI_SETUP);
+        // Already on the WiFi setup: just show it again
+        if (setupScreen == SETUP_SCREEN_WIFI)
+        {
+          closeMenu();
+        }
+        else
+        {
+          runRestartAction(BOOT_ACTION_WIFI_SETUP);
+        }
       }
       break;
-    }
 
     case MENU_PAGE_ROTATION:
     {
@@ -964,10 +1089,30 @@ private:
     switch (menuPage)
     {
     case MENU_PAGE_SPOTIFY:
-      drawDevicePage();
+      if (!inSetup())
+      {
+        drawDevicePage();
+      }
+      else if (setupScreen == SETUP_SCREEN_SPOTIFY)
+      {
+        drawActionPage("Spotify", "Devices show up here once", "Spotify is connected.", "Back to the login",
+                       "The login page is open now.");
+      }
+      else
+      {
+        drawActionPage("Spotify", "Devices show up here once", "WiFi and Spotify are set up.", "Log in to Spotify");
+      }
       break;
     case MENU_PAGE_WIFI:
-      drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Open WiFi setup");
+      if (setupScreen == SETUP_SCREEN_WIFI)
+      {
+        drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Back to WiFi setup",
+                       "The WiFi setup is open now.");
+      }
+      else
+      {
+        drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Open WiFi setup");
+      }
       break;
     case MENU_PAGE_ROTATION:
       drawRotationPage();
@@ -1053,12 +1198,20 @@ private:
     y = screenHeight - h - 24;
   }
 
-  void drawActionPage(const char *title, const char *line1, const char *line2, const char *buttonLabel)
+  bool actionButtonTapped(int y)
+  {
+    int bx, by, bw, bh;
+    actionButtonRect(bx, by, bw, bh);
+    return y >= by - 8 && y < by + bh + 8;
+  }
+
+  void drawActionPage(const char *title, const char *line1, const char *line2, const char *buttonLabel,
+                      const char *note = "The device restarts.")
   {
     drawMenuTitle(title, "Back");
     drawUiText(FONT_BODY, line1, 16, MENU_TOP + 14, UI_PAPER);
     drawUiText(FONT_BODY, line2, 16, MENU_TOP + 34, UI_PAPER);
-    drawUiText(FONT_BODY, "The device restarts.", 16, MENU_TOP + 62, UI_MUTED);
+    drawUiText(FONT_BODY, note, 16, MENU_TOP + 62, UI_MUTED);
 
     int x, y, w, h;
     actionButtonRect(x, y, w, h);

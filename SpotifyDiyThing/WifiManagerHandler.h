@@ -8,7 +8,6 @@
 
 #define WM_CLIENT_ID_LABEL "clientID"
 #define WM_CLIENT_SECRET_LABEL "clientSecret"
-#define WM_REFRESH_TOKEN_LABEL "refreshToken"
 
 DoubleResetDetector* drd;
 
@@ -24,8 +23,12 @@ void saveConfigCallback () {
   shouldSaveConfig = true;
 }
 
+// The portal runs non-blocking so serviceSetupScreen() (SpotifyDiyThing.ino)
+// can open the settings menu while it is shown. A refresh token is no longer
+// asked for here: the Spotify setup page (refreshToken.h) takes one instead.
 void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(char *, char *, char *), void (*configModeCallback)(WiFiManager *myWiFiManager)){
   WiFiManager wm;
+  wm.setConfigPortalBlocking(false);
   //set config save notify callback
   wm.setSaveConfigCallback(saveConfigCallback);
   //set callback that gets called when connecting to previous WiFi fails, and enters Access Point mode
@@ -38,47 +41,52 @@ void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(c
 
   WiFiManagerParameter clientIdParam(WM_CLIENT_ID_LABEL, "Client ID", clientId, 40);
   WiFiManagerParameter clientSecretParam(WM_CLIENT_SECRET_LABEL, "Client Secret", clientSecret, 40);
-  WiFiManagerParameter clientRefreshToken(WM_REFRESH_TOKEN_LABEL, "Refresh Token (optional)", refreshToken, 399);
 
   wm.addParameter(&clientIdParam);
   wm.addParameter(&clientSecretParam);
-  wm.addParameter(&clientRefreshToken);
 
+  bool connected;
   if (forceConfig) {
     // IF we forced config this time, lets stop the double reset so it doesn't get stuck in a loop
     drd->stop();
-    if (!wm.startConfigPortal("SpotifyDIY", "thing123")) {
-      Serial.println("failed to connect and hit timeout");
-      delay(3000);
-      //reset and try again, or maybe put it to deep sleep
-      ESP.restart();
-      delay(5000);
-    }
+    connected = wm.startConfigPortal("SpotifyDIY", "thing123");
   } else {
-    if (!wm.autoConnect("SpotifyDIY", "thing123")) {
-      Serial.println("failed to connect and hit timeout");
-      delay(3000);
-      // if we still have not connected restart and try all over again
-      ESP.restart();
-      delay(5000);
-    }
+    connected = wm.autoConnect("SpotifyDIY", "thing123");
+  }
+
+  // Non-blocking: both return false while the portal is open
+  while (!connected && wm.getConfigPortalActive()) {
+    connected = wm.process();
+    serviceSetupScreen();
+    delay(1);
+  }
+
+  if (!connected) {
+    Serial.println("failed to connect and hit timeout");
+    delay(3000);
+    // if we still have not connected restart and try all over again
+    ESP.restart();
+    delay(5000);
   }
 
   //save the custom parameters to FS
   if (shouldSaveConfig)
   {
+    // A refresh token belongs to one Spotify app: drop it when the app changes,
+    // so the Spotify setup page opens after the restart
+    if (strcmp(clientId, clientIdParam.getValue()) != 0) {
+      refreshToken[0] = '\0';
+    }
 
     strncpy(clientId, clientIdParam.getValue(), 40);
     clientId[40] = '\0';
     strncpy(clientSecret, clientSecretParam.getValue(), 40);
     clientSecret[40] = '\0';
-    strncpy(refreshToken, clientRefreshToken.getValue(), 399);
-    refreshToken[399] = '\0';
 
     saveConfig(refreshToken, clientId, clientSecret);
     drd->stop();
     ESP.restart();
     delay(5000);
   }
-  
+
 }
