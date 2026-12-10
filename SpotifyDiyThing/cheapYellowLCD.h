@@ -1100,18 +1100,18 @@ private:
       }
       else
       {
-        drawActionPage("Spotify", "Devices show up here once", "WiFi and Spotify are set up.", "Log in to Spotify");
+        drawActionPage("Spotify", "App details and login are", "on the Spotify setup page.", "Log in to Spotify");
       }
       break;
     case MENU_PAGE_WIFI:
       if (setupScreen == SETUP_SCREEN_WIFI)
       {
-        drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Back to WiFi setup",
+        drawActionPage("WiFi", "Join SpotifyDIY to choose", "another WiFi network.", "Back to WiFi setup",
                        "The WiFi setup is open now.");
       }
       else
       {
-        drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Open WiFi setup");
+        drawActionPage("WiFi", "Join SpotifyDIY to choose", "another WiFi network.", "Open WiFi setup");
       }
       break;
     case MENU_PAGE_ROTATION:

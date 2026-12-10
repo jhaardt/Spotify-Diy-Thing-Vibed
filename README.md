@@ -140,7 +140,7 @@ Four steps, done once.
 
 1. Sign in to the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard/login).
 2. Create an app (any name).
-3. Keep the **Client ID** and **Client secret** for step 3.
+3. Keep the **Client ID** and **Client secret** for step 4.
 
 The Redirect URI depends on the address your router gives the device, so you add it in step 4. If the dashboard asks for one now, enter `http://127.0.0.1/callback/` as a placeholder.
 
@@ -157,7 +157,7 @@ The Redirect URI depends on the address your router gives the device, so you add
 > The web build's HTTPS certificate is generated publicly, so its private key is effectively public. It is only used once, for the login on your own network. Want your own key? [Build from source](#build).
 
 <a name="step-3"></a>
-<img src="images/readme/step-3.png" width="100%" alt="Step 3: Enter WiFi and Spotify details">
+<img src="images/readme/step-3.png" width="100%" alt="Step 3: Connect to WiFi">
 
 The device opens its own WiFi network. Join it with your phone:
 
@@ -166,12 +166,7 @@ The device opens its own WiFi network. Join it with your phone:
 | **Network** | `SpotifyDIY` |
 | **Password** | `thing123` |
 
-The setup page opens automatically. Tap **Configure WiFi**, then enter:
-
-- your WiFi (2.4 GHz only)
-- the Client ID and Client secret from step 1
-
-Save. The device restarts.
+The setup page opens automatically. Tap **Configure WiFi**, choose your WiFi (2.4 GHz only), enter its password and save. The device restarts and connects.
 
 > [!TIP]
 > Need this page again later? Press **BOOT** (or the reset button **twice** within 10 seconds) and choose *WiFi → Open WiFi setup*. If the device can't connect to your WiFi, this page opens by itself. The page is only on the device's own network `SpotifyDIY`, at `192.168.4.1`; it isn't reachable through your home WiFi.
@@ -182,16 +177,17 @@ Save. The device restarts.
 <img src="images/readme/step-4.png" width="100%" alt="Step 4: Log in to Spotify">
 
 1. On a phone or PC in the same network, open the address shown on the screen (e.g. `192.168.0.187`).
-2. The page shows the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
-3. Tap **Log in with Spotify** and allow access.
-4. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
+2. Enter the **Client ID** and **Client secret** from step 1 and tap **Save app details**.
+3. The page now shows the device's **Redirect URI** in yellow, e.g. `https://192.168.0.187/callback/`. Tap **Copy**, add exactly that to your app in the Spotify dashboard (*Settings*) and save.
+4. Tap **Log in with Spotify** and allow access.
+5. Spotify redirects to the device. Your browser warns about the certificate (it is self-signed and made for a different address): check you're on your home network and continue.
 
 > [!IMPORTANT]
 > **Done.** The page says *All set*, and the screen shows what you're playing.
 
 Already have a refresh token for the same Spotify app (e.g. from an earlier setup)? Paste it under *Already have a refresh token?* on the same page instead of logging in. The device checks it with Spotify before saving it.
 
-The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again* at the bottom, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
+The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again* at the bottom, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard. The same page changes the Client ID and secret.
 
 ---
 

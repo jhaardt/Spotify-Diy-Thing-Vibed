@@ -6,8 +6,6 @@
 // RTC Memory Address for the DoubleResetDetector to use
 #define DRD_ADDRESS 0
 
-#define WM_CLIENT_ID_LABEL "clientID"
-#define WM_CLIENT_SECRET_LABEL "clientSecret"
 
 DoubleResetDetector* drd;
 
@@ -23,10 +21,11 @@ void saveConfigCallback () {
   shouldSaveConfig = true;
 }
 
-// The portal runs non-blocking so serviceSetupScreen() (SpotifyDiyThing.ino)
-// can open the settings menu while it is shown. A refresh token is no longer
-// asked for here: the Spotify setup page (refreshToken.h) takes one instead.
-void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(char *, char *, char *), void (*configModeCallback)(WiFiManager *myWiFiManager)){
+// The portal only sets up the WiFi; the Spotify app details and the refresh
+// token are entered on the Spotify setup page (refreshToken.h). It runs
+// non-blocking so serviceSetupScreen() (SpotifyDiyThing.ino) can open the
+// settings menu while it is shown.
+void setupWiFiManager(bool forceConfig, void (*configModeCallback)(WiFiManager *myWiFiManager)){
   WiFiManager wm;
   wm.setConfigPortalBlocking(false);
   //set config save notify callback
@@ -38,12 +37,6 @@ void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(c
   wm.setTitle("Spotify DIY Thing");
   wm.setCustomHeadElement(WEB_STYLE_LINK);
   wm.setWebServerCallback([&wm]() { addWebStyleRoutes(*wm.server); });
-
-  WiFiManagerParameter clientIdParam(WM_CLIENT_ID_LABEL, "Client ID", clientId, 40);
-  WiFiManagerParameter clientSecretParam(WM_CLIENT_SECRET_LABEL, "Client Secret", clientSecret, 40);
-
-  wm.addParameter(&clientIdParam);
-  wm.addParameter(&clientSecretParam);
 
   bool connected;
   if (forceConfig) {
@@ -69,21 +62,9 @@ void setupWiFiManager(bool forceConfig, char *refreshToken, void (*saveConfig)(c
     delay(5000);
   }
 
-  //save the custom parameters to FS
+  // New WiFi saved (WiFiManager keeps it itself): start again cleanly on it
   if (shouldSaveConfig)
   {
-    // A refresh token belongs to one Spotify app: drop it when the app changes,
-    // so the Spotify setup page opens after the restart
-    if (strcmp(clientId, clientIdParam.getValue()) != 0) {
-      refreshToken[0] = '\0';
-    }
-
-    strncpy(clientId, clientIdParam.getValue(), 40);
-    clientId[40] = '\0';
-    strncpy(clientSecret, clientSecretParam.getValue(), 40);
-    clientSecret[40] = '\0';
-
-    saveConfig(refreshToken, clientId, clientSecret);
     drd->stop();
     ESP.restart();
     delay(5000);

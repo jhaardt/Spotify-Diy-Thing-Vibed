@@ -168,13 +168,15 @@ void setup()
 #endif
 
   refreshToken[0] = '\0';
+  // No config yet (or no Spotify app details): the Spotify setup page below
+  // asks for them once WiFi is up, so this no longer opens the WiFi portal
   if (!fetchConfigFile(refreshToken, clientId, clientSecret))
   {
-    // Failed to fetch config file, need to launch Wifi Manager
-    forceConfig = true;
+    clientId[0] = '\0';
+    clientSecret[0] = '\0';
   }
 
-  setupWiFiManager(forceConfig, refreshToken, &saveConfigFile, &drawWifiManagerMessage);
+  setupWiFiManager(forceConfig, &drawWifiManagerMessage);
 
   // If we are here we should be connected to the Wifi
   Serial.print("IP address: ");
@@ -189,13 +191,14 @@ void setup()
     Serial.println("Spotify login requested from the menu");
   }
 
-  // Check if we have a refresh Token
-  if (forceRefreshToken || refreshToken[0] == '\0')
+  // Spotify setup page: no app details or refresh token yet, or log in again
+  if (forceRefreshToken || refreshToken[0] == '\0' || clientId[0] == '\0' || clientSecret[0] == '\0')
   {
 
     spotifyDisplay->drawRefreshTokenMessage();
     Serial.println("Launching refresh token flow");
-    if (launchRefreshTokenFlow(&spotify, clientId))
+    if (launchRefreshTokenFlow(&spotify, clientId, clientSecret,
+                               []() { saveConfigFile(refreshToken, clientId, clientSecret); }))
     {
       saveConfigFile(refreshToken, clientId, clientSecret);
     }

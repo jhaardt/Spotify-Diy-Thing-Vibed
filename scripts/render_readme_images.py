@@ -1024,7 +1024,7 @@ README_HEADINGS = {
     "settings-menu": "Settings menu",
     "build": "Build from source",
 }
-README_STEPS = ["Create a Spotify app", "Flash the firmware", "Enter WiFi and Spotify details",
+README_STEPS = ["Create a Spotify app", "Flash the firmware", "Connect to WiFi",
                 "Log in to Spotify"]
 
 
