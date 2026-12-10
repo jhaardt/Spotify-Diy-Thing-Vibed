@@ -55,7 +55,8 @@ Album art · title · artist · progress · touch controls · three screensavers
 ### Feel
 
 - **Touch controls** (see [Using it](#using-it)).
-- **Settings menu on the BOOT button** (or press reset twice, or click *Open settings menu* on the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)). Big touch tiles for the Spotify devices (move playback, lock the one play starts on; and the Spotify login), WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
+- **Settings menu on the BOOT button** (or press reset twice, or click *Open settings menu* on the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)). Big touch tiles for the Spotify devices and login, WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
+- **Choose where the music plays.** Move playback to any of your Spotify devices from the menu, and lock one with a star so the play button always starts there (see [Choosing where the music plays](#devices)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
 
@@ -65,7 +66,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 - **No flicker from stale replies.** Answers older than your last tap are ignored.
 - **Faster track changes.** Polls right after skipping and as soon as a song ends.
 - **Robust album art.** The old cover stays until the new one has fully downloaded; failed downloads retry with back-off.
-- **Resume after a long pause.** If Spotify no longer has an active device, playback is transferred to one of your devices.
+- **Resume after a long pause.** If Spotify no longer has an active device, playback is transferred to your locked device, or else to one of your devices that is online.
 - **WiFi recovery.** Reconnects after 30 seconds offline.
 
 ### Security
@@ -202,7 +203,28 @@ Tap the **cover** to play / pause, the **left** or **right** side to skip. The p
 
 - **Paused?** A round play button sits on the cover.
 - **Screensaver** after 6 minutes of pause without a touch: Shapes, Arcade or Memory, picked at random (choose one, change the delay or switch it off in the [settings menu](#settings-menu)). Any tap wakes it (without pressing anything), and so does starting music on another device.
-- **Paused on your PC for a long time?** Tapping the cover still resumes it there.
+- **Paused on your PC for a long time?** Tapping the cover still resumes it there (or on your [locked device](#devices)).
+
+<a name="devices"></a>
+### Choosing where the music plays
+
+<p align="center"><img src="images/devices.png" width="420" alt="Spotify page of the settings menu: one row per device. Living room is locked (yellow name, filled star), Desktop PC is playing (green), Phone has an empty star. Log in again at the bottom"></p>
+
+The CYD shows and controls Spotify; the music itself plays on one of your Spotify devices (PC, phone, speaker). To pick one:
+
+1. Open the [settings menu](#settings-menu) and tap the **Spotify** tile.
+2. **Tap a device** to move the music there. It keeps playing; the row shows *Switching…*, then *Playing*.
+3. **Tap the ☆** at the end of a row to **lock** that device: the star fills in (★), the name turns yellow and appears on the Spotify tile. Tap the ★ again to unlock.
+
+What the CYD's play button does:
+
+| Locked device | Play on the CYD |
+| --- | --- |
+| none | continues where Spotify is playing (if nothing is active, on the first device that is online) |
+| locked and online | always starts on the locked device, even if the music was on another one before |
+| locked but offline | continues where Spotify is playing; the locked device stays in the list as *Offline*, so you can unlock it |
+
+A device only shows up while Spotify runs on it: the app open on a phone or PC, a speaker awake. The list refreshes every 5 seconds. *Playing* / *Paused* marks the device Spotify is using right now; devices marked *No control* can't be controlled from outside and have no star. Skipping and pausing always act on the device that is playing. Controlling playback needs Spotify Premium.
 
 ### The two buttons on the board
 
@@ -230,7 +252,7 @@ The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own pa
 
 | Tile | Page |
 | --- | --- |
-| **Spotify** | Your Spotify Connect devices that are online right now: PC, phone, speakers. Tap one and the music moves there and keeps playing. Tap the ☆ at the end of a row to **lock** that device (★, name in yellow, also shown on the tile): the CYD's play button then always starts the music there. Tap the ★ again to unlock; without a lock, play continues on the device Spotify is using. If the locked device is offline, play falls back to that device too, and the locked one stays listed as *Offline* so you can unlock it. *Playing* / *Paused* marks the device Spotify is using; *No control* ones can't be controlled from outside. A device only shows up while Spotify runs on it (app open, speaker awake). The list refreshes every 5 seconds. At the bottom, *Log in again* restarts into the Spotify login (step 4), e.g. to switch accounts. |
+| **Spotify** | Your Spotify devices that are online right now. Tap one to move the music there, tap its ☆ to lock it as the device the play button starts on (see [Choosing where the music plays](#devices)). The tile shows the locked device. At the bottom, *Log in again* restarts into the Spotify login (step 4), e.g. to switch accounts. |
 | **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
 | **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
 | **Screensaver** | The top row turns it **On** or **Off** (tap anywhere on it). Below that, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). The bar at the bottom picks the look: **Shapes** (drifting triangles and covers), **Arcade** (your covers march in formation and a cannon shoots them apart), **Memory** (a pairs game with your covers as cards) or **Random** (the default: one of the three, picked anew each time it starts). In portrait the four looks are in two lines. |

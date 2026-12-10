@@ -241,6 +241,39 @@ def settings_menu():
 
 
 MENU_TOP = 48
+
+
+def devices_page():
+    """Settings > Spotify (drawDevicePage): one row per device, the star locks it, "Log in again" below."""
+    s = Screen(320, 240)
+    s.text("title", "Spotify", 16, 12, PAPER)
+    s.rect(16, 38, 40, 4, RED)
+    s.round_rect(s.w - 88, 6, 80, 34, 17, TRACK)
+    s.text("body", "Back", s.w - 48, 23, PAPER, "MC")
+
+    row_h = 40  # DEVICE_ROW_H
+    x, w = 16, s.w - 32
+    rows = [  # name, name colour, state, state colour, locked
+        ("Living room", YELLOW, "", MUTED, True),
+        ("Desktop PC", PAPER, "Playing", GREEN, False),
+        ("Phone", PAPER, "", MUTED, False),
+    ]
+    for i, (name, name_color, state, state_color, locked) in enumerate(rows):
+        y = MENU_TOP + 2 + i * row_h
+        mid = y + row_h / 2
+        s.round_rect(x, y + 3, w, row_h - 6, 10, TRACK)
+        s.text("body", name, x + 14, mid, name_color, "ML")
+        if state:
+            s.text("body", state, x + w - 48, mid, state_color, "MR")  # LOCK_ZONE_W
+        s.icon("ICON_STAR" if locked else "ICON_STAR_OUTLINE", x + w - 24, mid, YELLOW if locked else MUTED)
+
+    top = s.h - 40 - 8  # loginButtonTop
+    s.round_rect(16, top, s.w - 32, 40, 12, TRACK)
+    s.text("body", "Log in again", 30, top + 20, PAPER, "ML")
+    s.text("body", "restarts", s.w - 30, top + 20, MUTED, "MR")
+    return s.result()
+
+
 STYLE_NAMES = ("Shapes", "Arcade", "Memory", "Random")
 
 
@@ -1011,6 +1044,7 @@ def main():
         "portrait.png": in_board(player(PORTRAIT, cover_art(3), "Northern Lines", "The Quiet Shapes", "Signals",
                                         14, 278), portrait=True),
         "settings.png": in_case(settings_menu()),
+        "devices.png": in_case(devices_page()),
         "screensaver.png": in_case(screensaver()),
         "screensaver-settings.png": in_case(screensaver_page()),
         "arcade.png": in_case(arcade()),
