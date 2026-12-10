@@ -55,8 +55,33 @@ enum SpotifyCommandType : uint8_t
   CMD_PAUSE,
   CMD_NEXT,
   CMD_PREVIOUS,
-  CMD_DOWNLOAD_IMAGE
+  CMD_DOWNLOAD_IMAGE,
+  CMD_LIST_DEVICES, // answer goes to deviceListQueue
+  CMD_TRANSFER      // move playback to the device in url (its id) and play
 };
+
+// Spotify Connect devices for the Spotify page of the menu
+#define MAX_SPOTIFY_DEVICES 8
+#define DEVICE_ID_LENGTH 48
+#define DEVICE_NAME_LENGTH 64
+
+struct DeviceEntry
+{
+  char id[DEVICE_ID_LENGTH];
+  char name[DEVICE_NAME_LENGTH];
+  bool isActive;
+  bool isRestricted; // can't be controlled through the Web API
+};
+
+struct DeviceList
+{
+  int status; // HTTP status of the request, -1 offline / failed, 0 not loaded yet
+  int count;
+  DeviceEntry devices[MAX_SPOTIFY_DEVICES];
+};
+
+// Separates id and name of the locked device in a CMD_PLAY command's url
+const char LOCKED_DEVICE_SEPARATOR = '\x1F';
 
 struct SpotifyCommand
 {
@@ -76,6 +101,7 @@ struct SpotifyCommandResult
 QueueHandle_t playbackQueue = NULL;
 QueueHandle_t commandQueue = NULL;
 QueueHandle_t commandResultQueue = NULL;
+QueueHandle_t deviceListQueue = NULL;
 SemaphoreHandle_t spotifyClientMutex = NULL;
 TaskHandle_t spotifyPollingTaskHandle = NULL;
 PlaybackSnapshot spotifyPlaybackResponse; // only used by the polling task
@@ -159,7 +185,7 @@ void copySpotifyText(char *destination, size_t destinationSize, const char *sour
 
 static bool isPlaybackCommand(SpotifyCommandType type)
 {
-  return type == CMD_PLAY || type == CMD_PAUSE || type == CMD_NEXT || type == CMD_PREVIOUS;
+  return type == CMD_PLAY || type == CMD_PAUSE || type == CMD_NEXT || type == CMD_PREVIOUS || type == CMD_TRANSFER;
 }
 
 // Queues a command for the background task. Never blocks.
@@ -243,7 +269,14 @@ static void applyLocalPlaybackState(bool playing)
 void toggleSpotifyPlayback()
 {
   bool shouldPlay = !currentPlaybackIsPlaying;
-  if (!sendSpotifyCommand(shouldPlay ? CMD_PLAY : CMD_PAUSE))
+  // Play carries the locked device (if any): playback starts there
+  char locked[DEVICE_ID_LENGTH + DEVICE_NAME_LENGTH + 1] = "";
+  if (userSettings.lockedDeviceId[0] != '\0')
+  {
+    snprintf(locked, sizeof(locked), "%s%c%s", userSettings.lockedDeviceId, LOCKED_DEVICE_SEPARATOR,
+             userSettings.lockedDeviceName);
+  }
+  if (!sendSpotifyCommand(shouldPlay ? CMD_PLAY : CMD_PAUSE, shouldPlay ? locked : NULL))
   {
     Serial.println("Spotify command queue full, ignoring play/pause");
     return;
@@ -368,9 +401,11 @@ static bool pollCurrentlyPlaying()
   return true;
 }
 
-// Device chosen by pickResumeDevice (polling task only)
-char resumeDeviceId[64];
+// Device chosen by pickResumeDevice / pickLockedDeviceByName (polling task only)
+char resumeDeviceId[DEVICE_ID_LENGTH];
 bool resumeDeviceIsActive;
+char lockedPlayId[DEVICE_ID_LENGTH];     // from the CMD_PLAY command
+char lockedPlayName[DEVICE_NAME_LENGTH]; // matched if the id no longer works
 
 static bool pickResumeDevice(SpotifyDevice device, int index, int numDevices)
 {
@@ -386,6 +421,50 @@ static bool pickResumeDevice(SpotifyDevice device, int index, int numDevices)
     resumeDeviceIsActive = device.isActive;
   }
   return !device.isActive;
+}
+
+static bool pickLockedDeviceByName(SpotifyDevice device, int index, int numDevices)
+{
+  if (device.id == NULL || device.isRestricted || device.name == NULL || strcmp(device.name, lockedPlayName) != 0)
+  {
+    return true;
+  }
+  copySpotifyText(resumeDeviceId, sizeof(resumeDeviceId), device.id);
+  return false;
+}
+
+// Splits "id<separator>name" from a CMD_PLAY command into lockedPlayId / Name
+static void setLockedPlayDevice(const char *idAndName)
+{
+  lockedPlayId[0] = '\0';
+  lockedPlayName[0] = '\0';
+  const char *separator = strchr(idAndName, LOCKED_DEVICE_SEPARATOR);
+  if (separator == NULL)
+  {
+    return;
+  }
+  snprintf(lockedPlayId, sizeof(lockedPlayId), "%.*s", (int)(separator - idAndName), idAndName);
+  copySpotifyText(lockedPlayName, sizeof(lockedPlayName), separator + 1);
+}
+
+// Starts playback on the locked device: by id, else (Spotify can hand a
+// device a new id) the online device with its name. Caller holds the lock.
+static bool playOnLockedDevice()
+{
+  if (lockedPlayId[0] != '\0' && spotify.transferPlayback(lockedPlayId, true))
+  {
+    return true;
+  }
+  if (lockedPlayName[0] == '\0')
+  {
+    return false;
+  }
+  resumeDeviceId[0] = '\0';
+  if (spotify.getDevices(pickLockedDeviceByName) != 200 || resumeDeviceId[0] == '\0')
+  {
+    return false;
+  }
+  return spotify.transferPlayback(resumeDeviceId, true);
 }
 
 // After a long pause (e.g. paused on the PC), Spotify drops the "active
@@ -409,7 +488,7 @@ static bool resumeOnAvailableDevice()
   return spotify.transferPlayback(resumeDeviceId, true);
 }
 
-static bool executePlaybackCommand(SpotifyCommandType type)
+static bool executePlaybackCommand(const SpotifyCommand &command)
 {
   if (!lockSpotifyClient())
   {
@@ -418,10 +497,23 @@ static bool executePlaybackCommand(SpotifyCommandType type)
   }
 
   bool ok = false;
-  switch (type)
+  switch (command.type)
   {
   case CMD_PLAY:
-    ok = spotify.play() || resumeOnAvailableDevice();
+    // Locked device first; if it is offline, play where Spotify is
+    setLockedPlayDevice(command.url);
+    if (lockedPlayId[0] != '\0')
+    {
+      ok = playOnLockedDevice();
+      if (!ok)
+      {
+        Serial.println("Locked device not available, playing on the current device");
+      }
+    }
+    ok = ok || spotify.play() || resumeOnAvailableDevice();
+    break;
+  case CMD_TRANSFER:
+    ok = spotify.transferPlayback(command.url, true);
     break;
   case CMD_PAUSE:
     ok = spotify.pause();
@@ -479,6 +571,45 @@ static bool downloadAlbumArt(char *url)
   return true;
 }
 
+// Polling task only; static so the ~1 KB list is not on the task's stack
+DeviceList taskDeviceList;
+
+static bool collectDevice(SpotifyDevice device, int index, int numDevices)
+{
+  if (device.id == NULL)
+  {
+    return true;
+  }
+  DeviceEntry &entry = taskDeviceList.devices[taskDeviceList.count++];
+  copySpotifyText(entry.id, sizeof(entry.id), device.id);
+  copySpotifyText(entry.name, sizeof(entry.name), device.name);
+  entry.isActive = device.isActive;
+  entry.isRestricted = device.isRestricted;
+  return taskDeviceList.count < MAX_SPOTIFY_DEVICES;
+}
+
+static void listDevices(bool connected)
+{
+  memset(&taskDeviceList, 0, sizeof(taskDeviceList)); // zeroed: the main loop compares lists with memcmp
+  taskDeviceList.status = -1;
+  if (connected && lockSpotifyClient())
+  {
+    taskDeviceList.status = spotify.getDevices(collectDevice);
+    unlockSpotifyClient();
+  }
+  if (taskDeviceList.status != 200)
+  {
+    Serial.print("Spotify device list failed: ");
+    Serial.println(taskDeviceList.status);
+    taskDeviceList.count = 0;
+    if (taskDeviceList.status == 0)
+    {
+      taskDeviceList.status = -1; // 0 means "not loaded yet" on the main side
+    }
+  }
+  xQueueOverwrite(deviceListQueue, &taskDeviceList);
+}
+
 static void postCommandResult(const SpotifyCommand &command, bool success)
 {
   SpotifyCommandResult result = {};
@@ -528,9 +659,13 @@ void spotifyPollingTask(void *parameter)
         break;
       }
 
+      case CMD_LIST_DEVICES:
+        listDevices(connected);
+        break;
+
       default:
       {
-        bool ok = connected && executePlaybackCommand(command.type);
+        bool ok = connected && executePlaybackCommand(command);
         if (!ok)
         {
           Serial.println("Spotify playback command failed");
@@ -589,7 +724,9 @@ bool startSpotifyPollingTask()
   playbackQueue = xQueueCreate(1, sizeof(PlaybackSnapshot));
   commandQueue = xQueueCreate(8, sizeof(SpotifyCommand));
   commandResultQueue = xQueueCreate(8, sizeof(SpotifyCommandResult));
-  if (spotifyClientMutex == NULL || playbackQueue == NULL || commandQueue == NULL || commandResultQueue == NULL)
+  deviceListQueue = xQueueCreate(1, sizeof(DeviceList));
+  if (spotifyClientMutex == NULL || playbackQueue == NULL || commandQueue == NULL || commandResultQueue == NULL ||
+      deviceListQueue == NULL)
   {
     Serial.println("Failed to create Spotify task synchronization");
     return false;
@@ -615,6 +752,49 @@ bool startSpotifyPollingTask()
 // ----------------------------------------------------------------------------
 // Main loop side
 // ----------------------------------------------------------------------------
+
+// Spotify devices for the menu's Spotify page (main loop only). The version
+// goes up whenever the list or the transfer state changes, so the page knows
+// when to redraw.
+DeviceList spotifyDevices = {};
+uint32_t spotifyDevicesVersion = 0;
+unsigned long deviceRefreshAt = 0;
+bool deviceRefreshScheduled = false;
+
+enum DeviceTransferState : uint8_t
+{
+  TRANSFER_NONE,
+  TRANSFER_PENDING,
+  TRANSFER_FAILED,
+};
+DeviceTransferState deviceTransferState = TRANSFER_NONE;
+char transferDeviceId[DEVICE_ID_LENGTH] = ""; // device of the last transfer
+
+void requestSpotifyDevices()
+{
+  sendSpotifyCommand(CMD_LIST_DEVICES);
+}
+
+// Moves playback to the device and starts playing
+bool transferSpotifyPlayback(const DeviceEntry &device)
+{
+  if (!sendSpotifyCommand(CMD_TRANSFER, device.id))
+  {
+    Serial.println("Spotify command queue full, ignoring device change");
+    return false;
+  }
+  copySpotifyText(transferDeviceId, sizeof(transferDeviceId), device.id);
+  deviceTransferState = TRANSFER_PENDING;
+  spotifyDevicesVersion++;
+  applyLocalPlaybackState(true);
+  return true;
+}
+
+static void scheduleDeviceRefresh(unsigned long at)
+{
+  deviceRefreshAt = at;
+  deviceRefreshScheduled = true;
+}
 
 static void scheduleRepoll(unsigned long at)
 {
@@ -707,6 +887,22 @@ static void handleCommandResult(const SpotifyCommandResult &result)
     else
     {
       imageAttemptFailed("download");
+    }
+    break;
+
+  case CMD_TRANSFER:
+    deviceTransferState = result.success ? TRANSFER_NONE : TRANSFER_FAILED;
+    spotifyDevicesVersion++;
+    // Spotify shows the new active device after a moment
+    scheduleDeviceRefresh(millis() + 1500);
+    if (result.success)
+    {
+      playbackSettleUntil = millis() + playbackSettleTime;
+    }
+    else if (result.generation == issuedCommandGeneration)
+    {
+      playbackSettleUntil = millis(); // the next poll shows the real state
+      requestSpotifyUpdate();
     }
     break;
 
@@ -939,6 +1135,19 @@ void updateCurrentlyPlaying(boolean forceUpdate)
   while (commandResultQueue != NULL && xQueueReceive(commandResultQueue, &result, 0) == pdTRUE)
   {
     handleCommandResult(result);
+  }
+
+  static DeviceList receivedDevices; // static: ~1 KB
+  if (deviceListQueue != NULL && xQueueReceive(deviceListQueue, &receivedDevices, 0) == pdTRUE &&
+      memcmp(&receivedDevices, &spotifyDevices, sizeof(DeviceList)) != 0)
+  {
+    spotifyDevices = receivedDevices;
+    spotifyDevicesVersion++;
+  }
+  if (deviceRefreshScheduled && timeReached(deviceRefreshAt))
+  {
+    deviceRefreshScheduled = false;
+    requestSpotifyDevices();
   }
 
   PlaybackSnapshot snapshot;

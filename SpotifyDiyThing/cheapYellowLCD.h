@@ -76,6 +76,21 @@ void drawIcon(int centerX, int centerY, bool withDisc, uint16_t discColor, const
   tft.pushImage(centerX - UI_ICON_SIZE / 2, centerY - UI_ICON_SIZE / 2, UI_ICON_SIZE, UI_ICON_SIZE, iconBuffer);
 }
 
+// Draws only the middle rows of an icon (centred on centerY) on a solid
+// background, for glyphs smaller than the icon square that sit in a row
+// narrower than UI_ICON_SIZE (the star in the device rows).
+void drawIconRows(int centerX, int centerY, const uint8_t *glyph, uint16_t glyphColor, uint16_t backgroundColor,
+                  int rows)
+{
+  int firstRow = (UI_ICON_SIZE - rows) / 2;
+  for (int i = 0; i < rows * UI_ICON_SIZE; i++)
+  {
+    uint8_t alpha = pgm_read_byte(&glyph[firstRow * UI_ICON_SIZE + i]);
+    iconBuffer[i] = swap565(tft.alphaBlend(alpha, glyphColor, backgroundColor));
+  }
+  tft.pushImage(centerX - UI_ICON_SIZE / 2, centerY - rows / 2, UI_ICON_SIZE, rows, iconBuffer);
+}
+
 // Draws a string in one of the Jost fonts. Top-left datum unless told otherwise.
 void drawUiText(const uint8_t *font, const String &text, int x, int y, uint16_t color, uint8_t datum = TL_DATUM,
                 uint16_t background = UI_INK)
@@ -649,7 +664,7 @@ private:
   enum MenuPage
   {
     MENU_PAGE_MAIN,
-    MENU_PAGE_SPOTIFY,     // restart into the Spotify login
+    MENU_PAGE_SPOTIFY,     // devices to play on; restart into the Spotify login
     MENU_PAGE_WIFI,        // restart into the WiFi setup page
     MENU_PAGE_ROTATION,    // 4 previews to pick the orientation from
     MENU_PAGE_SCREENSAVER, // on/off and the delay (- value +)
@@ -772,6 +787,11 @@ private:
 
   void updateMenu()
   {
+    if (menuPage == MENU_PAGE_SPOTIFY)
+    {
+      updateDevicePage();
+    }
+
     // One action per touch
     if (waitForTouchRelease)
     {
@@ -794,6 +814,15 @@ private:
   void showMenuPage(MenuPage page)
   {
     menuPage = page;
+    if (page == MENU_PAGE_SPOTIFY)
+    {
+      devicePage = 0;
+      nextDeviceListAt = millis(); // ask Spotify right away (updateDevicePage)
+      if (deviceTransferState == TRANSFER_FAILED)
+      {
+        deviceTransferState = TRANSFER_NONE;
+      }
+    }
     drawMenu();
   }
 
@@ -826,13 +855,16 @@ private:
     }
 
     case MENU_PAGE_SPOTIFY:
+      handleDevicePageTap(x, y);
+      break;
+
     case MENU_PAGE_WIFI:
     {
       int bx, by, bw, bh;
       actionButtonRect(bx, by, bw, bh);
       if (y >= by - 8 && y < by + bh + 8)
       {
-        runRestartAction(menuPage == MENU_PAGE_SPOTIFY ? BOOT_ACTION_SPOTIFY_LOGIN : BOOT_ACTION_WIFI_SETUP);
+        runRestartAction(BOOT_ACTION_WIFI_SETUP);
       }
       break;
     }
@@ -932,7 +964,7 @@ private:
     switch (menuPage)
     {
     case MENU_PAGE_SPOTIFY:
-      drawActionPage("Spotify", "Log in to Spotify again,", "e.g. to use another account.", "Log in again");
+      drawDevicePage();
       break;
     case MENU_PAGE_WIFI:
       drawActionPage("WiFi", "Change the WiFi or the", "Spotify app details.", "Open WiFi setup");
@@ -971,15 +1003,19 @@ private:
     }
 
     const char *titles[4] = {"Spotify", "WiFi", "Screen", "Screensaver"};
-    const char *values[4] = {"Log in again", "Setup page", rotationName(userSettings.rotation), screensaverValue};
+    const char *device = userSettings.lockedDeviceId[0] != '\0' ? userSettings.lockedDeviceName : "Devices";
+    const char *values[4] = {device, "Setup page", rotationName(userSettings.rotation), screensaverValue};
     for (int cell = 0; cell < 4; cell++)
     {
       int x, y, w, h;
       menuGridCell(cell, x, y, w, h);
+      tft.loadFont(FONT_BODY);
+      String value = fitText(values[cell], w - 24); // device names can be long
+      tft.unloadFont();
       tft.fillSmoothRoundRect(x + 4, y + 4, w - 8, h - 8, 10, UI_TRACK, UI_INK);
       int midY = y + h / 2;
       drawUiText(FONT_TITLE, titles[cell], x + w / 2, midY - 10, UI_PAPER, MC_DATUM, UI_TRACK);
-      drawUiText(FONT_BODY, values[cell], x + w / 2, midY + 14, UI_YELLOW, MC_DATUM, UI_TRACK);
+      drawUiText(FONT_BODY, value, x + w / 2, midY + 14, UI_YELLOW, MC_DATUM, UI_TRACK);
     }
 
     char build[32];
@@ -1028,6 +1064,304 @@ private:
     actionButtonRect(x, y, w, h);
     tft.fillSmoothRoundRect(x, y, w, h, 12, UI_YELLOW, UI_INK);
     drawUiText(FONT_TITLE, buttonLabel, x + w / 2, y + h / 2, UI_INK, MC_DATUM, UI_YELLOW);
+  }
+
+  // ---- Spotify page: the Spotify Connect devices online, one row each, and
+  // "Log in again" at the bottom. Tapping a row moves playback to that device.
+  // The star on the right locks a device: play on the CYD then always starts
+  // there (name in yellow). A locked device that is offline still gets a row,
+  // so it can be unlocked. Refreshed every few seconds while open. ----
+
+  static const int DEVICE_ROW_H = 40;
+  static const int LOGIN_BUTTON_H = 40;
+  static const int LOCK_ZONE_W = 48; // the star and its tap area at the right end of a row
+  static const int STAR_ROWS = 26;   // rows of the star icon holding the glyph
+  static const unsigned long DEVICE_LIST_INTERVAL = 5000;
+  int devicePage = 0; // when more devices are online than rows fit
+  uint32_t drawnDevicesVersion = 0;
+  bool drawnDevicesPlaying = false; // "Playing" / "Paused" on the active device
+  unsigned long nextDeviceListAt = 0;
+
+  int loginButtonTop()
+  {
+    return screenHeight - LOGIN_BUTTON_H - 8;
+  }
+
+  int deviceRowsTop()
+  {
+    return MENU_TOP + 2;
+  }
+
+  int deviceRowSlots()
+  {
+    return (loginButtonTop() - 4 - deviceRowsTop()) / DEVICE_ROW_H;
+  }
+
+  static bool hasLockedDevice()
+  {
+    return userSettings.lockedDeviceId[0] != '\0';
+  }
+
+  static bool isLockedDevice(const DeviceEntry &device)
+  {
+    if (!hasLockedDevice())
+    {
+      return false;
+    }
+    return strcmp(device.id, userSettings.lockedDeviceId) == 0 ||
+           (userSettings.lockedDeviceName[0] != '\0' && strcmp(device.name, userSettings.lockedDeviceName) == 0);
+  }
+
+  // The locked device is locked but not in Spotify's list: shown as "Offline"
+  bool lockedDeviceOffline()
+  {
+    if (!hasLockedDevice())
+    {
+      return false;
+    }
+    for (int i = 0; i < spotifyDevices.count; i++)
+    {
+      if (isLockedDevice(spotifyDevices.devices[i]))
+      {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // Rows: the online devices, then the offline locked device (if any)
+  int deviceRowCount()
+  {
+    return spotifyDevices.count + (lockedDeviceOffline() ? 1 : 0);
+  }
+
+  // Row index -> device; false for the offline locked device (filled from the settings)
+  bool deviceForRow(int index, DeviceEntry &device)
+  {
+    if (index < spotifyDevices.count)
+    {
+      device = spotifyDevices.devices[index];
+      return true;
+    }
+    memset(&device, 0, sizeof(device));
+    copySpotifyText(device.id, sizeof(device.id), userSettings.lockedDeviceId);
+    copySpotifyText(device.name, sizeof(device.name), userSettings.lockedDeviceName);
+    return false;
+  }
+
+  bool devicesNeedPages()
+  {
+    return deviceRowCount() > deviceRowSlots();
+  }
+
+  // Devices per page; with pages, the last row is "More devices"
+  int devicesPerPage()
+  {
+    return devicesNeedPages() ? deviceRowSlots() - 1 : deviceRowSlots();
+  }
+
+  int devicePageCount()
+  {
+    int perPage = max(1, devicesPerPage());
+    return max(1, (deviceRowCount() + perPage - 1) / perPage);
+  }
+
+  void updateDevicePage()
+  {
+    if (drawnDevicesVersion != spotifyDevicesVersion || drawnDevicesPlaying != currentPlaybackIsPlaying)
+    {
+      drawDeviceRows();
+    }
+    if (timeReached(nextDeviceListAt))
+    {
+      requestSpotifyDevices();
+      nextDeviceListAt = millis() + DEVICE_LIST_INTERVAL;
+    }
+  }
+
+  void drawDevicePage()
+  {
+    drawMenuTitle("Spotify", "Back");
+    drawDeviceRows();
+
+    int top = loginButtonTop();
+    tft.fillSmoothRoundRect(16, top, screenWidth - 32, LOGIN_BUTTON_H, 12, UI_TRACK, UI_INK);
+    drawUiText(FONT_BODY, "Log in again", 30, top + LOGIN_BUTTON_H / 2, UI_PAPER, ML_DATUM, UI_TRACK);
+    drawUiText(FONT_BODY, "restarts", screenWidth - 30, top + LOGIN_BUTTON_H / 2, UI_MUTED, MR_DATUM, UI_TRACK);
+  }
+
+  void drawDeviceMessage(const char *line1, const char *line2)
+  {
+    int top = deviceRowsTop();
+    drawUiText(FONT_BODY, line1, 16, top + 12, UI_PAPER);
+    drawUiText(FONT_BODY, line2, 16, top + 34, UI_MUTED);
+  }
+
+  void drawDeviceRows()
+  {
+    drawnDevicesVersion = spotifyDevicesVersion;
+    drawnDevicesPlaying = currentPlaybackIsPlaying;
+    int top = deviceRowsTop();
+    tft.fillRect(0, top, screenWidth, loginButtonTop() - 2 - top, UI_INK);
+
+    if (spotifyDevices.status == 0)
+    {
+      drawDeviceMessage("Looking for devices\xE2\x80\xA6", "");
+      return;
+    }
+    if (spotifyDevices.status != 200)
+    {
+      drawDeviceMessage("Couldn't load the devices.", "Tap here to try again.");
+      return;
+    }
+    if (deviceRowCount() == 0)
+    {
+      drawDeviceMessage("No device is online.", "Open Spotify on a phone or PC.");
+      return;
+    }
+
+    int perPage = devicesPerPage();
+    devicePage = min(devicePage, devicePageCount() - 1);
+    int first = devicePage * perPage;
+    for (int slot = 0; slot < perPage && first + slot < deviceRowCount(); slot++)
+    {
+      DeviceEntry device;
+      bool online = deviceForRow(first + slot, device);
+      drawDeviceRow(slot, device, online);
+    }
+    if (devicesNeedPages())
+    {
+      char more[32];
+      snprintf(more, sizeof(more), "More devices  %d/%d", devicePage + 1, devicePageCount());
+      int y = top + perPage * DEVICE_ROW_H;
+      tft.fillSmoothRoundRect(16, y + 3, screenWidth - 32, DEVICE_ROW_H - 6, 10, UI_TRACK, UI_INK);
+      drawUiText(FONT_BODY, more, screenCenterX, y + DEVICE_ROW_H / 2, UI_MUTED, MC_DATUM, UI_TRACK);
+    }
+  }
+
+  // Name on the left (yellow = locked, grey = can't be controlled / offline),
+  // state in the middle, star on the right (yellow = locked, outline = tap to lock)
+  void drawDeviceRow(int slot, const DeviceEntry &device, bool online)
+  {
+    int x = 16;
+    int w = screenWidth - 32;
+    int y = deviceRowsTop() + slot * DEVICE_ROW_H;
+    int midY = y + DEVICE_ROW_H / 2;
+    tft.fillSmoothRoundRect(x, y + 3, w, DEVICE_ROW_H - 6, 10, UI_TRACK, UI_INK);
+
+    bool locked = isLockedDevice(device);
+    bool transferTarget = strcmp(device.id, transferDeviceId) == 0;
+    const char *state = "";
+    uint16_t stateColor = UI_MUTED;
+    if (!online)
+    {
+      state = "Offline";
+    }
+    else if (transferTarget && deviceTransferState == TRANSFER_PENDING)
+    {
+      state = "Switching\xE2\x80\xA6";
+      stateColor = UI_YELLOW;
+    }
+    else if (transferTarget && deviceTransferState == TRANSFER_FAILED)
+    {
+      state = "Failed";
+      stateColor = UI_RED;
+    }
+    else if (device.isActive) // Spotify's active device, also while paused
+    {
+      state = currentPlaybackIsPlaying ? "Playing" : "Paused";
+      stateColor = currentPlaybackIsPlaying ? UI_GREEN : UI_PAPER;
+    }
+    else if (device.isRestricted)
+    {
+      state = "No control";
+    }
+
+    // No star for devices that can't be controlled (unless locked, so they can be unlocked)
+    bool showStar = locked || !device.isRestricted;
+    if (showStar)
+    {
+      drawIconRows(x + w - LOCK_ZONE_W / 2, midY, locked ? ICON_STAR : ICON_STAR_OUTLINE,
+                   locked ? UI_YELLOW : UI_MUTED, UI_TRACK, STAR_ROWS);
+    }
+    int textRight = showStar ? x + w - LOCK_ZONE_W : x + w - 14;
+
+    tft.loadFont(FONT_BODY);
+    int stateW = state[0] != '\0' ? tft.textWidth(state) + 10 : 0;
+    String name = fitText(device.name, textRight - (x + 14) - stateW);
+    tft.unloadFont();
+
+    uint16_t nameColor = !online || device.isRestricted ? UI_MUTED : (locked ? UI_YELLOW : UI_PAPER);
+    drawUiText(FONT_BODY, name, x + 14, midY, nameColor, ML_DATUM, UI_TRACK);
+    if (state[0] != '\0')
+    {
+      drawUiText(FONT_BODY, state, textRight, midY, stateColor, MR_DATUM, UI_TRACK);
+    }
+  }
+
+  void toggleDeviceLock(const DeviceEntry &device)
+  {
+    if (isLockedDevice(device))
+    {
+      userSettings.lockedDeviceId[0] = '\0';
+      userSettings.lockedDeviceName[0] = '\0';
+    }
+    else
+    {
+      copySpotifyText(userSettings.lockedDeviceId, sizeof(userSettings.lockedDeviceId), device.id);
+      copySpotifyText(userSettings.lockedDeviceName, sizeof(userSettings.lockedDeviceName), device.name);
+    }
+    settingsChanged = true;
+    drawDeviceRows();
+  }
+
+  void handleDevicePageTap(int x, int y)
+  {
+    if (y >= loginButtonTop() - 4)
+    {
+      runRestartAction(BOOT_ACTION_SPOTIFY_LOGIN);
+      return;
+    }
+    if (spotifyDevices.status != 200 || deviceRowCount() == 0)
+    {
+      requestSpotifyDevices(); // "try again"
+      nextDeviceListAt = millis() + DEVICE_LIST_INTERVAL;
+      return;
+    }
+
+    int slot = (y - deviceRowsTop()) / DEVICE_ROW_H;
+    int perPage = devicesPerPage();
+    if (y < deviceRowsTop() || slot > perPage)
+    {
+      return;
+    }
+    if (slot == perPage)
+    {
+      if (devicesNeedPages())
+      {
+        devicePage = (devicePage + 1) % devicePageCount();
+        drawDeviceRows();
+      }
+      return;
+    }
+
+    int index = devicePage * perPage + slot;
+    if (index >= deviceRowCount())
+    {
+      return;
+    }
+    DeviceEntry device;
+    bool online = deviceForRow(index, device);
+    bool onStar = x >= screenWidth - 16 - LOCK_ZONE_W - 8;
+    if (onStar && (isLockedDevice(device) || !device.isRestricted))
+    {
+      toggleDeviceLock(device);
+    }
+    else if (online && !device.isRestricted)
+    {
+      transferSpotifyPlayback(device);
+      drawDeviceRows();
+    }
   }
 
   // ---- Grids: main page tiles and rotation previews ----

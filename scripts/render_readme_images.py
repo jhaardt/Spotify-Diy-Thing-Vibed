@@ -224,7 +224,7 @@ def settings_menu():
     s.round_rect(s.w - 88, 6, 80, 34, 17, TRACK)
     s.text("body", "Close", s.w - 48, 23, PAPER, "MC")
 
-    tiles = [("Spotify", "Log in again"), ("WiFi", "Setup page"), ("Screen", "Landscape"),
+    tiles = [("Spotify", "Living room"), ("WiFi", "Setup page"), ("Screen", "Landscape"),
              ("Screensaver", "Random, 6 min")]
     cell_w = (s.w - 16) // 2
     footer = 18  # MAIN_FOOTER_H: build time under the tiles

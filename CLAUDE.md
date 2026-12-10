@@ -37,7 +37,7 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
                               callback server in refreshToken.h serves both itself)
   WifiManagerHandler.h        WiFiManager captive portal (AP "SpotifyDIY"/"thing123"), double-reset detector (opens the settings menu)
   configFile.h                Load/save clientId, clientSecret, refreshToken as JSON on SPIFFS
-  settings.h                  User settings from the BOOT menu (/settings.json: rotation, screensaver on/minutes)
+  settings.h                  User settings from the BOOT menu (/settings.json: rotation, screensaver on/minutes, locked Spotify device)
                               + RTC "boot action" so the menu can restart into the WiFi portal / Spotify login
   serialPrint.h               Debug dump of a CurrentlyPlaying struct to Serial
 scripts/                      PlatformIO extra_scripts + standalone generators
@@ -57,9 +57,9 @@ DisplayConfig/User_Setup.h    TFT_eSPI config for Arduino IDE builds only (Platf
 platformio.ini                Single environment: cyd
 partitions_cyd.csv            2.5 MB app + 1.4 MB SPIFFS partition table, used by every env
 GitHubPages/                  ESP Web Tools flasher page for this fork (CI copies firmware + images/ in); its
-                              "Open settings menu" button presses BOOT over Web Serial (DTR pulls IO0 low) and waits for
-                              "Settings menu opened"; otherwise pulses RST twice and waits for "Double reset detected".
-                              After a restart on open it waits for "Refreshing Access Tokens". Keep these log lines
+                              "Open settings menu" button sends "menu\n" over Web Serial until the firmware answers
+                              "Settings menu opened" / "Settings menu already open" (handleSerialCommands in the .ino);
+                              "Refreshing Access Tokens" marks the end of setup. Keep these log lines in sync with the page.
 images/                       README / flasher page pictures, drawn by scripts/render_readme_images.py
 .github/workflows/            test-build.yml (arduino-cli compile on non-main branches),
                               build-deploy-webflash.yml (PlatformIO build + Pages deploy on main)
@@ -101,9 +101,10 @@ Communication:
 
 | Channel | Direction | Notes |
 | --- | --- | --- |
-| `commandQueue` (8) | main → task | `CMD_REFRESH/PLAY/PAUSE/NEXT/PREVIOUS/DOWNLOAD_IMAGE` |
+| `commandQueue` (8) | main → task | `CMD_REFRESH/PLAY/PAUSE/NEXT/PREVIOUS/DOWNLOAD_IMAGE/LIST_DEVICES/TRANSFER` |
 | `commandResultQueue` (8) | task → main | success flag, generation, URL |
 | `playbackQueue` (1, overwrite) | task → main | latest `PlaybackSnapshot`; deep copy of all strings |
+| `deviceListQueue` (1, overwrite) | task → main | `DeviceList` (up to 8 Spotify Connect devices) for the menu's Spotify page |
 | `spotifyClientMutex` | both | guards the single shared `WiFiClientSecure` / `SpotifyArduino` |
 
 Consistency rules that are easy to break:
@@ -117,7 +118,7 @@ Consistency rules that are easy to break:
 ### Display details
 
 - **CYD:** rotation from the settings (TFT_eSPI 0..3). `applyRotation()` in `cheapYellowLCD.h` sets display + touch rotation and the layout: landscape (1, 3) 320x240, portrait (0, 2) 240x320 with cover, buttons, bar and text stacked. Setup screens (`drawSetupScreen`) switch to landscape; `showDefaultScreen` switches back. Touch zones (`TouchZones` in `touchScreen.h`), landscape: y ≥ 175 text area (tap scrolls long lines), 155–175 progress bar (ignored), above that album cover = play/pause, x < 120 previous, x > 200 next. Portrait: y < 160 play/pause, then left/right half = previous/next down to 208, bar to 234, text below. The progress bar is drawn into a `TFT_eSprite` to avoid flicker. The pause icon saves the cover pixels underneath it during JPEG decode (`PauseOverlayBackup`) so removing it doesn't need a full redraw.
-- **Settings menu (CYD):** the BOOT button (GPIO0, polled in `checkForInput`; holding it at startup no longer does anything) opens it. While the menu or the screensaver is open, `playerHidden()` is true and drawing calls only update state; closing redraws via `redrawPlayerScreen()` + `restorePlaybackOverlay()`. The menu can't run the WiFi portal or the OAuth flow itself (the polling task owns the network), so those rows store a `BootAction` in `RTC_NOINIT` memory and `ESP.restart()`. The main page has 4 tiles (Spotify, WiFi, Screen, Screensaver), each opening a `MenuPage`, and below them a `MAIN_FOOTER_H` line with the build time (`formatBuildTime`, from `__DATE__`/`__TIME__`; every firmware change recompiles the single `.ino` unit, so it stays current); tapping the title bar goes back / closes. Screen shows 4 rotation previews drawn through `rotationPointToPanel`/`panelPointToRotation` (so each shows how that rotation looks as the device is held now; layouts come from `PlayerLayout`), and Screensaver has, top to bottom, an On/Off row with a switch (`screensaverEnabled`), a `-` / value / `+` stepper through `SCREENSAVER_DELAY_STEPS` (seconds; value in `FONT_BIG`) and a Shapes / Arcade / Memory / Random bar (`screensaverStyle`, default Random, which picks a look in `startScreensaver`; one line in landscape, two in portrait). Settings are saved to SPIFFS only when the menu closes. `-DSCREENSAVER_DELAY_MS=...` still overrides the menu's delay for testing.
+- **Settings menu (CYD):** the BOOT button (GPIO0, polled in `checkForInput`; holding it at startup no longer does anything) opens it. While the menu or the screensaver is open, `playerHidden()` is true and drawing calls only update state; closing redraws via `redrawPlayerScreen()` + `restorePlaybackOverlay()`. The menu can't run the WiFi portal or the OAuth flow itself (the polling task owns the network), so those rows store a `BootAction` in `RTC_NOINIT` memory and `ESP.restart()`. The main page has 4 tiles (Spotify, WiFi, Screen, Screensaver), each opening a `MenuPage`. Spotify lists the Connect devices (`requestSpotifyDevices`, refreshed every 5 s while open, redrawn when `spotifyDevicesVersion` changes); tapping a row runs `transferSpotifyPlayback` (`CMD_TRANSFER`, a playback command with a generation), the star at its end (`ICON_STAR` / `ICON_STAR_OUTLINE`) toggles `userSettings.lockedDeviceId/Name`. `CMD_PLAY` carries the locked device in its url and `playOnLockedDevice` transfers there (by id, else by name); without a lock or if it is offline, it plays on the current device (`resumeOnAvailableDevice` if none is active); "Log in again" sits at the bottom of that page. Below the tiles is a `MAIN_FOOTER_H` line with the build time (`formatBuildTime`, from `__DATE__`/`__TIME__`; every firmware change recompiles the single `.ino` unit, so it stays current); tapping the title bar goes back / closes. Screen shows 4 rotation previews drawn through `rotationPointToPanel`/`panelPointToRotation` (so each shows how that rotation looks as the device is held now; layouts come from `PlayerLayout`), and Screensaver has, top to bottom, an On/Off row with a switch (`screensaverEnabled`), a `-` / value / `+` stepper through `SCREENSAVER_DELAY_STEPS` (seconds; value in `FONT_BIG`) and a Shapes / Arcade / Memory / Random bar (`screensaverStyle`, default Random, which picks a look in `startScreensaver`; one line in landscape, two in portrait). Settings are saved to SPIFFS only when the menu closes. `-DSCREENSAVER_DELAY_MS=...` still overrides the menu's delay for testing.
 - **Matrix:** 64x64 HUB75 via I2S DMA, album art and pause icon only; track text, progress and input methods are empty stubs.
 
 ### Security constraints

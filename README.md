@@ -10,7 +10,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 
 | Settings menu |
 | :---: |
-| <img src="images/settings.png" width="420" alt="Settings menu with four tiles: Spotify, WiFi, Screen, Screensaver, and the build time below"> |
+| <img src="images/settings.png" width="420" alt="Settings menu with four tiles: Spotify (with the chosen device), WiFi, Screen, Screensaver, and the build time below"> |
 
 | Screensaver: Shapes | Screensaver: Arcade | Screensaver: Memory |
 | :---: | :---: | :---: |
@@ -55,7 +55,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 ### Feel
 
 - **Touch controls** (see [Using it](#using-it)).
-- **Settings menu on the BOOT button** (or press reset twice, or click *Open settings menu* on the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)). Big touch tiles for Spotify login, WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
+- **Settings menu on the BOOT button** (or press reset twice, or click *Open settings menu* on the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/)). Big touch tiles for the Spotify devices (move playback, lock the one play starts on; and the Spotify login), WiFi, screen orientation and screensaver, and the firmware's build time below them (see [Settings menu](#settings-menu)).
 - **Instant feedback.** Taps update the screen right away; if Spotify rejects the command, the screen goes back.
 - **Pause indicator** blended into the cover, removed without redrawing the whole image.
 
@@ -187,7 +187,7 @@ Save. The device restarts.
 > [!IMPORTANT]
 > **Done.** The page says *All set*, and the screen shows what you're playing.
 
-The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again*, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
+The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again* at the bottom, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard.
 
 ---
 
@@ -224,13 +224,13 @@ Both are on the back, in the corner below the ESP32 module. With the USB port on
 
 Press **BOOT**, or press **RST** twice within 10 seconds.
 
-**Or from the browser:** with the device plugged in over USB, open the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/) in Chrome or Edge, click **Open settings menu** (under *Settings menu*) and pick the port. The page presses BOOT for you through the USB connection and the menu opens right away. If the device doesn't react (for example because the menu was already open, and BOOT closed it), the page restarts it twice instead, like pressing RST twice, and the menu appears once it's back on WiFi. Close any serial monitor first. Handy when the device sits in a case and the buttons are hard to reach.
+**Or from the browser:** with the device plugged in over USB, open the [web flasher](https://www.haardt.design/Spotify-Diy-Thing-Vibed/) in Chrome or Edge, click **Open settings menu** (under *Settings menu*) and pick the port. The page asks the device over the USB connection to open the menu, and it opens right away. On some computers (Windows) connecting restarts the device once; then the menu opens as soon as it's back on WiFi. Close any serial monitor first. Handy when the device sits in a case and the buttons are hard to reach.
 
 The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own page. Below them a small line shows when the firmware was built (e.g. *Built 2026-12-08 14:05*), so you can tell which version is installed. Tap the title bar (*Back* / *Close*) to go back or leave.
 
 | Tile | Page |
 | --- | --- |
-| **Spotify** | *Log in again*: restarts into the Spotify login (step 4), e.g. to switch accounts. |
+| **Spotify** | Your Spotify Connect devices that are online right now: PC, phone, speakers. Tap one and the music moves there and keeps playing. Tap the ☆ at the end of a row to **lock** that device (★, name in yellow, also shown on the tile): the CYD's play button then always starts the music there. Tap the ★ again to unlock; without a lock, play continues on the device Spotify is using. If the locked device is offline, play falls back to that device too, and the locked one stays listed as *Offline* so you can unlock it. *Playing* / *Paused* marks the device Spotify is using; *No control* ones can't be controlled from outside. A device only shows up while Spotify runs on it (app open, speaker awake). The list refreshes every 5 seconds. At the bottom, *Log in again* restarts into the Spotify login (step 4), e.g. to switch accounts. |
 | **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
 | **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
 | **Screensaver** | The top row turns it **On** or **Off** (tap anywhere on it). Below that, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). The bar at the bottom picks the look: **Shapes** (drifting triangles and covers), **Arcade** (your covers march in formation and a cannon shoots them apart), **Memory** (a pairs game with your covers as cards) or **Random** (the default: one of the three, picked anew each time it starts). In portrait the four looks are in two lines. |

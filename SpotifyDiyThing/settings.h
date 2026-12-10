@@ -36,6 +36,12 @@ struct UserSettings
   bool screensaverEnabled = true;
   uint8_t screensaverStyle = SCREENSAVER_RANDOM;
   uint16_t screensaverSeconds = 360; // one of SCREENSAVER_DELAY_STEPS
+  // Spotify device locked on the Spotify page: play on the CYD always starts
+  // there. Empty = play where Spotify is playing / was last. The name is shown
+  // in the menu and used as a fallback match, in case Spotify hands the device
+  // a new id.
+  char lockedDeviceId[48] = "";
+  char lockedDeviceName[64] = "";
 };
 
 UserSettings userSettings;
@@ -60,7 +66,7 @@ void loadUserSettings()
     return; // defaults
   }
 
-  StaticJsonDocument<192> json;
+  StaticJsonDocument<512> json;
   DeserializationError error = deserializeJson(json, file);
   file.close();
   if (error)
@@ -82,15 +88,19 @@ void loadUserSettings()
   {
     userSettings.screensaverSeconds = seconds;
   }
+  snprintf(userSettings.lockedDeviceId, sizeof(userSettings.lockedDeviceId), "%s", json["lockedDeviceId"] | "");
+  snprintf(userSettings.lockedDeviceName, sizeof(userSettings.lockedDeviceName), "%s", json["lockedDeviceName"] | "");
 }
 
 void saveUserSettings()
 {
-  StaticJsonDocument<192> json;
+  StaticJsonDocument<512> json;
   json["rotation"] = userSettings.rotation;
   json["screensaver"] = userSettings.screensaverEnabled;
   json["screensaverSeconds"] = userSettings.screensaverSeconds;
   json["screensaverStyle"] = userSettings.screensaverStyle;
+  json["lockedDeviceId"] = (const char *)userSettings.lockedDeviceId; // pointers: not copied into the document
+  json["lockedDeviceName"] = (const char *)userSettings.lockedDeviceName;
 
   File file = SPIFFS.open(SETTINGS_JSON, "w");
   if (!file)

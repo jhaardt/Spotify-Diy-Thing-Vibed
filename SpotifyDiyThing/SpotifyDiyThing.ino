@@ -216,8 +216,45 @@ void setup()
   }
 }
 
+// "menu" + newline over USB serial opens the settings menu. The flasher
+// page's "Open settings menu" button sends it (GitHubPages/index.html) and
+// waits for one of the two replies, so keep their wording in sync.
+void handleSerialCommands()
+{
+  static char line[16];
+  static size_t length = 0;
+  while (Serial.available() > 0)
+  {
+    char c = Serial.read();
+    if (c != '\n' && c != '\r')
+    {
+      if (length < sizeof(line) - 1)
+      {
+        line[length++] = c;
+      }
+      continue;
+    }
+    line[length] = '\0';
+    length = 0;
+    if (strcmp(line, "menu") != 0)
+    {
+      continue;
+    }
+    if (spotifyDisplay->isMenuActive())
+    {
+      Serial.println(F("Settings menu already open"));
+    }
+    else
+    {
+      spotifyDisplay->openSettingsMenu(); // logs "Settings menu opened"
+    }
+  }
+}
+
 void loop()
 {
+  handleSerialCommands();
+
   drd->loop();
 
   spotifyDisplay->checkForInput();

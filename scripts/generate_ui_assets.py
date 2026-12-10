@@ -154,12 +154,33 @@ def icon_drawers():
         d.rounded_rectangle([(c - 6 - bar_w) * s, (c - half_h) * s, (c - 6) * s - 1, (c + half_h) * s - 1],
                             radius=1.5 * s, fill=255)
 
+    def star_points(s, outer=11.5, inner=4.9):
+        points = []
+        for i in range(10):
+            r = outer if i % 2 == 0 else inner
+            a = math.pi * i / 5 - math.pi / 2  # first point straight up
+            points.append(((c + r * math.cos(a)) * s, (c + 0.8 + r * math.sin(a)) * s))
+        return points
+
+    # Lock on the Spotify page of the menu: filled = the locked device,
+    # outline = tap to lock. Only the middle STAR rows hold the glyph.
+    def star(d, s):
+        points = star_points(s)
+        d.polygon(points, fill=255)
+        d.line(points + [points[0]], fill=255, width=round(1.4 * s), joint="curve")
+
+    def star_outline(d, s):
+        points = star_points(s, 10.8, 4.6)
+        d.line(points + [points[0], points[1]], fill=255, width=round(1.8 * s), joint="curve")
+
     return {
         "ICON_DISC": disc,
         "ICON_PLAY": play,
         "ICON_PAUSE": pause,
         "ICON_NEXT": next_track,
         "ICON_PREVIOUS": previous_track,
+        "ICON_STAR": star,
+        "ICON_STAR_OUTLINE": star_outline,
     }
 
 

@@ -341,7 +341,7 @@
 
       <button id="open-menu" class="btn outline" type="button">Open settings menu</button>
 
-      <p id="menu-status" class="hint" role="status">Plug the device in, close the installer dialog and any serial monitor, click and pick the port. The page presses the BOOT button for you and the menu opens right away. If that doesn't work, it restarts the device twice instead (like pressing RST twice) and the menu opens once it's back on WiFi.</p>
+      <p id="menu-status" class="hint" role="status">Plug the device in, close the installer dialog and any serial monitor, click and pick the port. The page asks the device to open the menu over USB. On some computers connecting restarts the device once; then the menu opens as soon as it's back on WiFi.</p>
     </section>
 
     <footer>
@@ -352,31 +352,23 @@
   </main>
 
   <script>
-    // "Open settings menu", without any firmware support (works with every
-    // installed version). On the CYD the USB chip's DTR line pulls IO0 (the
-    // BOOT button) low and RTS pulls EN (reset) low, through the usual
-    // two-transistor circuit; only one of them acts at a time.
-    //  1. Press BOOT: DTR on for 400 ms while the firmware runs. It polls the
-    //     button and logs "Settings menu opened". RTS stays off meanwhile:
-    //     a reset with IO0 low would start the flash mode. Up to 4 presses,
-    //     1.5 s apart: if the menu was already open, the first one closes it.
-    //  2. No such line (older firmware, device stuck in setup): reset it
-    //     twice; the double-reset detector logs "Double reset detected" and
-    //     opens the menu after start.
-    // Opening the port sometimes restarts the board (seen on Windows with the
-    // CH340: the driver pulses the lines, whatever the page asks for). The
-    // button isn't read during setup, so after a restart the page waits for
-    // "Refreshing Access Tokens", the last line before loop() starts.
-    // Every setSignals() call changes one line only: a driver switching two
-    // at once can pass through "RTS on, DTR off" for a moment, a reset.
+    // "Open settings menu": send "menu" + newline every 0.7 s. The firmware
+    // reads serial in loop() and answers "Settings menu opened" or "... already
+    // open" (handleSerialCommands in SpotifyDiyThing.ino). Nothing answers while
+    // it starts up, so this also covers a restart caused by opening the port
+    // (Windows with the CH340: the driver pulses the lines on open, whatever the
+    // page asks for; on the CYD, DTR pulls IO0 = BOOT low and RTS pulls EN =
+    // reset low). The page only switches both lines off after opening.
+    // "Refreshing Access Tokens" is the last line of setup before loop() runs.
+    // releaseLines() changes one line at a time: a driver switching two at
+    // once can pass through "RTS on, DTR off" for a moment, a reset.
     // The serial output is logged to the browser console ([menu] ...).
     (() => {
       const button = document.getElementById("open-menu");
       const status = document.getElementById("menu-status");
       const MENU_OPENED = "Settings menu opened";  // openMenu() in cheapYellowLCD.h
-      const DOUBLE_RESET = "Double reset detected"; // setup() in SpotifyDiyThing.ino
+      const MENU_ALREADY_OPEN = "Settings menu already open"; // handleSerialCommands() in SpotifyDiyThing.ino
       const SETUP_DONE = "Refreshing Access Tokens"; // spotifyRefreshToken(), end of setup()
-      const BOOT_BANNER = /rst:0x|ets [A-Z][a-z]{2} /;  // ESP32 ROM, right after a reset
 
       if (!("serial" in navigator)) {
         button.disabled = true;
@@ -404,18 +396,10 @@
         }
 
         button.disabled = true;
-        let log = "";        // serial output since the last step started
+        let log = "";        // recent serial output
         let transcript = ""; // everything, for the console
         let reader = null;
         let reading = null;
-
-        const waitFor = async (text, ms) => {
-          for (let waited = 0; waited < ms; waited += 100) {
-            if (log.includes(text)) return true;
-            await sleep(100);
-          }
-          return log.includes(text);
-        };
 
         try {
           try {
@@ -432,7 +416,7 @@
                 const { value, done } = await reader.read();
                 if (done) break;
                 const text = decoder.decode(value, { stream: true });
-                log = (log + text).slice(-4000);
+                log = (log + text).slice(-20000); // holds a whole start-up
                 transcript += text;
               }
             } catch {
@@ -441,48 +425,43 @@
           })();
 
           await releaseLines(port);
-          await sleep(500);
 
-          // Did opening the port restart the board? Then wait until it runs.
-          if (BOOT_BANNER.test(log)) {
-            status.textContent = "The device restarted, waiting for it to start up…";
-            if (await waitFor(SETUP_DONE, 30000)) {
-              await sleep(1500);
+          // Ask the firmware: "menu" + newline, repeated until it answers.
+          // It reads serial in loop(), so nothing answers while it starts up
+          // (also after a restart caused by opening the port).
+          const answered = () => log.includes(MENU_OPENED) || log.includes(MENU_ALREADY_OPEN);
+          const booting = () => log.lastIndexOf("rst:0x") > log.lastIndexOf(SETUP_DONE);
+          const setupsDone = () => transcript.split(SETUP_DONE).length;
+          const writer = port.writable.getWriter();
+          const command = new TextEncoder().encode("menu\n");
+          let readySince = Date.now();
+          let seenSetups = setupsDone();
+          try {
+            for (const deadline = Date.now() + 45000; Date.now() < deadline && !answered(); ) {
+              if (setupsDone() !== seenSetups) {
+                seenSetups = setupsDone(); // just started: loop() runs in a moment
+                readySince = Date.now();
+              }
+              if (booting()) {
+                status.textContent = "The device restarted, waiting for it to start up…";
+                readySince = Date.now();
+              } else if (Date.now() - readySince > 6000) {
+                break; // running, but no answer
+              } else {
+                status.textContent = "Opening the menu…";
+              }
+              await writer.write(command);
+              await sleep(700);
             }
+          } finally {
+            writer.releaseLock();
           }
-
-          // 1. Press BOOT (unless releasing the lines already tapped it)
-          for (let press = 1; press <= 4 && !log.includes(MENU_OPENED); press++) {
-            status.textContent = "Pressing BOOT…";
-            log = "";
-            transcript += "\n[page: BOOT down]\n";
-            await port.setSignals({ dataTerminalReady: true }); // IO0 low, RTS stays off
-            await sleep(400);
-            await port.setSignals({ dataTerminalReady: false });
-            transcript += "\n[page: BOOT up]\n";
-            await waitFor(MENU_OPENED, 1100);
-          }
-          if (log.includes(MENU_OPENED)) {
+          if (answered()) {
             status.textContent = "Done. The settings menu is open on the device.";
             return;
           }
 
-          // 2. Reset twice. Opening the port resets the board on some systems;
-          // then the first reset already counts as the second, so stop as soon
-          // as the detector's message shows up.
-          log = "";
-          for (let attempt = 1; attempt <= 3; attempt++) {
-            status.textContent = attempt === 1 ? "Restarting the device…" : "Restarting it again…";
-            transcript += "\n[page: reset]\n";
-            await port.setSignals({ requestToSend: true }); // EN low, DTR stays off
-            await sleep(100);
-            await port.setSignals({ requestToSend: false });
-            if (await waitFor(DOUBLE_RESET, 3000)) {
-              status.textContent = "Done. The menu opens as soon as the device is back on WiFi.";
-              return;
-            }
-          }
-          status.textContent = "The device didn't answer. Is this firmware installed? You can also press BOOT on the back.";
+          status.textContent = "The device didn't answer. Is it running (not in WiFi setup or the Spotify login)? You can also press BOOT on the back.";
         } catch {
           status.textContent = "Lost the connection to the device. Try again, or press BOOT on the back.";
         } finally {
