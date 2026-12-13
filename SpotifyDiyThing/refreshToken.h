@@ -30,8 +30,17 @@ void (*saveAppDetails)();
 WebServer server(80);
 static int httpsListenSocket = -1;
 static esp_tls_cfg_server_t httpsTlsConfig = {};
-static char httpsRequestLine[4096];
-static char authorizationCode[2048];
+// Buffers of the setup pages and the HTTPS callback: on the heap only while
+// launchRefreshTokenFlow runs, so the ~11 KB is free for TLS and the
+// screensavers afterwards
+struct SetupBuffers
+{
+  char requestLine[4096]; // HTTPS callback request line
+  char code[2048];        // Spotify authorization code
+  char page[4096];        // setup page
+  char smallPage[1024];   // result / error pages, Spotify authorize URL
+};
+static SetupBuffers *setupBuffers = nullptr;
 
 // ESP-IDF's HTTP server has a 512-byte URI cap; Spotify's callback can exceed it.
 static int hexDigitValue(char digit)
@@ -135,10 +144,11 @@ static void sendHttpsResponse(esp_tls_t *tls, const char *status, const char *co
 // A small page in the style of the setup pages (webStyle.h)
 static void sendHttpsPage(esp_tls_t *tls, const char *status, const char *heading, const char *message)
 {
-  static char page[1024];
+  char *page = setupBuffers->smallPage;
+  const size_t pageSize = sizeof(setupBuffers->smallPage);
   const int length = snprintf(
       page,
-      sizeof(page),
+      pageSize,
       "<!DOCTYPE html><html><head><meta charset='utf-8'>"
       "<meta name='viewport' content='width=device-width,initial-scale=1'>"
       "<title>Spotify DIY Thing</title>%s</head><body><div class='wrap'>"
@@ -146,7 +156,7 @@ static void sendHttpsPage(esp_tls_t *tls, const char *status, const char *headin
       WEB_STYLE_LINK,
       heading,
       message);
-  if (length < 0 || static_cast<size_t>(length) >= sizeof(page))
+  if (length < 0 || static_cast<size_t>(length) >= pageSize)
   {
     Serial.println("Unable to format HTTPS callback page");
     return;
@@ -180,15 +190,15 @@ static void handleHttpsClient(int clientSocket)
 
   size_t received = 0;
   char *lineEnd = NULL;
-  while (received < sizeof(httpsRequestLine) - 1)
+  while (received < sizeof(setupBuffers->requestLine) - 1)
   {
     const ssize_t bytesRead = esp_tls_conn_read(
-        tls, httpsRequestLine + received, sizeof(httpsRequestLine) - 1 - received);
+        tls, setupBuffers->requestLine + received, sizeof(setupBuffers->requestLine) - 1 - received);
     if (bytesRead <= 0)
       break;
 
     received += static_cast<size_t>(bytesRead);
-    lineEnd = static_cast<char *>(memchr(httpsRequestLine, '\n', received));
+    lineEnd = static_cast<char *>(memchr(setupBuffers->requestLine, '\n', received));
     if (lineEnd != NULL)
       break;
   }
@@ -201,17 +211,17 @@ static void handleHttpsClient(int clientSocket)
   }
 
   *lineEnd = '\0';
-  if (lineEnd > httpsRequestLine && lineEnd[-1] == '\r')
+  if (lineEnd > setupBuffers->requestLine && lineEnd[-1] == '\r')
     lineEnd[-1] = '\0';
 
-  if (strncmp(httpsRequestLine, "GET ", 4) != 0)
+  if (strncmp(setupBuffers->requestLine, "GET ", 4) != 0)
   {
     sendHttpsError(tls, "405 Method Not Allowed", "Only GET is supported.");
     esp_tls_server_session_delete(tls);
     return;
   }
 
-  char *requestTarget = httpsRequestLine + 4;
+  char *requestTarget = setupBuffers->requestLine + 4;
   char *targetEnd = strchr(requestTarget, ' ');
   if (targetEnd == NULL)
   {
@@ -248,14 +258,14 @@ static void handleHttpsClient(int clientSocket)
     return;
   }
 
-  if (!extractAuthorizationCode(requestTarget, authorizationCode, sizeof(authorizationCode)))
+  if (!extractAuthorizationCode(requestTarget, setupBuffers->code, sizeof(setupBuffers->code)))
   {
     sendHttpsError(tls, "400 Bad Request", "Spotify didn't send a valid login code.");
     esp_tls_server_session_delete(tls);
     return;
   }
 
-  const char *token = spotify_refresh->requestAccessTokens(authorizationCode, callbackURI);
+  const char *token = spotify_refresh->requestAccessTokens(setupBuffers->code, callbackURI);
   if (token == NULL)
   {
     sendHttpsError(tls, "502 Bad Gateway", "Spotify didn't accept the login. Check the Client ID, Client secret and Redirect URI.");
@@ -406,12 +416,13 @@ static bool appendPage(char *page, size_t capacity, size_t &length, const char *
 // Both buttons save the app details first (handleSetupForm).
 void handleRoot()
 {
-  static char webpage[4096];
+  char *webpage = setupBuffers->page;
+  const size_t webpageSize = sizeof(setupBuffers->page);
   const bool secretSaved = clientSecretRefresh[0] != '\0';
   size_t length = 0;
 
   const bool complete = appendPage(
-      webpage, sizeof(webpage), length,
+      webpage, webpageSize, length,
       "<!DOCTYPE html><html><head><meta charset='utf-8'>"
       "<meta name='viewport' content='width=device-width,initial-scale=1'>"
       "<title>Connect Spotify</title>%s</head><body><div class='wrap'>"
@@ -459,8 +470,8 @@ void handleRoot()
 // A small page on the HTTP server, in the style of the setup page
 static void sendHttpPage(int code, const char *heading, const char *message)
 {
-  static char page[1024];
-  snprintf(page, sizeof(page),
+  char *page = setupBuffers->smallPage;
+  snprintf(page, sizeof(setupBuffers->smallPage),
            "<!DOCTYPE html><html><head><meta charset='utf-8'>"
            "<meta name='viewport' content='width=device-width,initial-scale=1'>"
            "<title>Spotify DIY Thing</title>%s</head><body><div class='wrap'>"
@@ -555,8 +566,8 @@ void handleSetupForm()
     return;
   }
 
-  static char authorizeUrl[400];
-  snprintf(authorizeUrl, sizeof(authorizeUrl),
+  char *authorizeUrl = setupBuffers->smallPage;
+  snprintf(authorizeUrl, sizeof(setupBuffers->smallPage),
            "https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s"
            "&scope=user-read-playback-state%%20user-modify-playback-state",
            clientIdRefresh, callbackURI);
@@ -578,6 +589,13 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId, char *cl
   clientSecretRefresh = clientSecret;
   saveAppDetails = saveConfig;
 
+  setupBuffers = static_cast<SetupBuffers *>(malloc(sizeof(SetupBuffers)));
+  if (setupBuffers == nullptr)
+  {
+    Serial.println("No memory for the Spotify setup page");
+    return false;
+  }
+
   const String deviceIP = WiFi.localIP().toString();
   snprintf(callbackURI, sizeof(callbackURI), "https%%3A%%2F%%2F%s%%2Fcallback%%2F",
            deviceIP.c_str());
@@ -593,6 +611,8 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId, char *cl
   if (!startHttpsCallbackServer())
   {
     server.stop();
+    free(setupBuffers);
+    setupBuffers = nullptr;
     return false;
   }
 
@@ -616,5 +636,7 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId, char *cl
 
   stopHttpsCallbackServer();
   server.stop();
+  free(setupBuffers);
+  setupBuffers = nullptr;
   return true;
 }

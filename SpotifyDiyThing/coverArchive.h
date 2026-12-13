@@ -181,6 +181,49 @@ static bool coverArchiveCopyToTemp(const char *sourcePath, size_t reclaimable)
   return ok;
 }
 
+// Polling task: before an album-art download, deletes the oldest archived
+// covers until `needed` bytes are free (a full SPIFFS cuts downloads short,
+// and a cut JPEG doesn't decode). Older builds archived 640 px covers, which
+// filled it up.
+void coverArchiveMakeRoom(size_t needed)
+{
+  if (coverArchiveMutex == NULL)
+  {
+    return;
+  }
+  bool changed = false;
+  for (int tries = 0; tries < COVER_ARCHIVE_SLOTS && SPIFFS.totalBytes() - SPIFFS.usedBytes() < needed; tries++)
+  {
+    // Oldest first: nextSlot, then onwards in ring order
+    int slot = -1;
+    for (int i = 0; i < COVER_ARCHIVE_SLOTS; i++)
+    {
+      int candidate = (coverArchive.nextSlot + i) % COVER_ARCHIVE_SLOTS;
+      if (coverArchiveFilled & (1UL << candidate))
+      {
+        slot = candidate;
+        break;
+      }
+    }
+    if (slot < 0 || !coverArchiveLock(pdMS_TO_TICKS(2000)))
+    {
+      break;
+    }
+    char path[16];
+    coverArchiveSlotPath(slot, path, sizeof(path));
+    SPIFFS.remove(path);
+    coverArchiveFilled &= ~(1UL << slot);
+    coverArchiveUnlock();
+    coverArchive.ids[slot][0] = '\0';
+    changed = true;
+    Serial.printf("Cover archive: removed slot %d for space\n", slot);
+  }
+  if (changed)
+  {
+    coverArchiveSaveIndex();
+  }
+}
+
 // Polling task: a cover for url was just downloaded to sourcePath.
 void coverArchiveOffer(const char *url, const char *sourcePath)
 {

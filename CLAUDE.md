@@ -43,7 +43,8 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
 scripts/                      PlatformIO extra_scripts + standalone generators
   add_network_include.py      (pre) adds the core's Network library to CPPPATH so Network.h resolves
   suppress_spotify_sensitive_logs.py  (pre) patches .pio/libdeps/<env>/SpotifyArduino: no token logging,
-                              5 s timeout, any 2xx counts as success for player commands
+                              5 s timeout, any 2xx counts as success for player commands, getImage(Stream) reads the
+                              whole Content-Length into RAM and writes the file once (the shipped one cut covers off)
   generate_tls_credentials.py Standalone: writes SpotifyDiyThing/tlsCredentials.h via OpenSSL
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h and webAssets.h (needs pillow, fonttools)
   render_readme_images.py     Standalone: draws images/*.png (player, portrait, settings, screensaver settings, Shapes / Arcade / Memory,

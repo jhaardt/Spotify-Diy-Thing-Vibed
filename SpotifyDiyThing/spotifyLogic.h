@@ -392,8 +392,10 @@ static bool pollCurrentlyPlaying()
 
   if (status != 200 && status != 204)
   {
-    Serial.print("Spotify polling error: ");
-    Serial.println(status);    return false;
+    // Heap too: TLS needs a large free block, which the screensavers compete for
+    Serial.printf("Spotify polling error: %d (heap %u, largest block %u)\n", status,
+                  (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getMaxAllocHeap());
+    return false;
   }
 
   spotifyPlaybackResponse.status = status;
@@ -537,6 +539,7 @@ static bool downloadAlbumArt(char *url)
   {
     SPIFFS.remove(ALBUM_ART_DOWNLOAD);
   }
+  coverArchiveMakeRoom(ALBUM_ART_MIN_FREE);
 
   fs::File f = SPIFFS.open(ALBUM_ART_DOWNLOAD, "w");
   if (!f)
@@ -560,8 +563,11 @@ static bool downloadAlbumArt(char *url)
 #endif
   unlockSpotifyClient();
 
+  f.flush(); // size() only counts what has reached SPIFFS
   size_t size = f.size();
   f.close();
+  Serial.printf("Album art download: %s, %u bytes, %u bytes free\n", gotImage ? "ok" : "failed",
+                (unsigned)size, (unsigned)(SPIFFS.totalBytes() - SPIFFS.usedBytes()));
 
   if (!gotImage || size == 0)
   {

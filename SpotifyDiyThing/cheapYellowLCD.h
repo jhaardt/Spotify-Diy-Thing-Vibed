@@ -37,6 +37,10 @@ const int UI_BAR_H = 16;
 
 // Settings menu (BOOT button)
 const int BOOT_BUTTON_PIN = 0;
+
+// Largest cover side on the player screen (px); covers are drawn at 1/2,
+// 1/4 or 1/8 of the file size to stay within it (drawImagefromFile)
+const int COVER_MAX_SIZE = 160;
 const unsigned long BOOT_BUTTON_DEBOUNCE = 150;
 const int MENU_TOP = 48;                         // rows start below the title
 const int BAR_SUBPIXELS = 16; // progress bar fill end resolution: 1/16 pixel, anti-aliased
@@ -447,7 +451,19 @@ public:
     }
 
     SpotifyImage selectedImage;
+    // The ~300 px cover (shown at half size). Picked by size: Spotify's list
+    // isn't always 640 / 300 / 64, and the 640 px one would fill the screen.
     int preferredIndex = imageCount > 1 ? imageCount - 2 : 0;
+    int bestDistance = 100000;
+    for (int i = 0; i < imageCount; i++)
+    {
+      int width = currentlyPlaying.albumImages[i].width;
+      if (width >= 150 && width <= 2 * COVER_MAX_SIZE && abs(width - 300) < bestDistance)
+      {
+        bestDistance = abs(width - 300);
+        preferredIndex = i;
+      }
+    }
     if (!selectAlbumImage(currentlyPlaying, preferredIndex, selectedImage))
     {
       return clearAlbumArtInfo();
@@ -2235,18 +2251,40 @@ private:
     unsigned long lTime = millis();
     if (!jpeg.open((const char *)imageFileUri, myOpen, myClose, myRead, mySeek, JPEGDraw))
     {
+      Serial.printf("Album art: can't open %s as JPEG (error %d)\n", imageFileUri, jpeg.getLastError());
       return 0;
     }
     jpeg.setPixelType(1);
+    // Scale from the file's real size, so a bigger cover than expected still
+    // fits above the buttons (300 px -> 150, 640 px -> 160)
+    int scale = JPEG_SCALE_HALF;
+    int divisor = 2;
+    if (jpeg.getWidth() > 4 * COVER_MAX_SIZE)
+    {
+      scale = JPEG_SCALE_EIGHTH;
+      divisor = 8;
+    }
+    else if (jpeg.getWidth() > 2 * COVER_MAX_SIZE)
+    {
+      scale = JPEG_SCALE_QUARTER;
+      divisor = 4;
+    }
+    setImageWidth(max(1, jpeg.getWidth() / divisor));
+    setImageHeight(max(1, jpeg.getHeight() / divisor));
     int imagePosition = screenCenterX - (imageWidth / 2);
     int iconX, iconY;
     pauseIconOrigin(iconX, iconY);
     pauseOverlayBackup.begin(iconX, iconY, UI_ICON_SIZE, UI_ICON_SIZE);
     // decode will return 1 on sucess and 0 on a failure
-    int decodeStatus = jpeg.decode(imagePosition, 0, JPEG_SCALE_HALF);
+    int decodeStatus = jpeg.decode(imagePosition, 0, scale);
     jpeg.close();
     Serial.print("Time taken to decode and display Image (ms): ");
     Serial.println(millis() - lTime);
+    if (decodeStatus != 1)
+    {
+      Serial.printf("Album art: %dx%d JPEG at 1/%d failed (error %d)\n", jpeg.getWidth(), jpeg.getHeight(), divisor,
+                    jpeg.getLastError());
+    }
 
     return decodeStatus;
   }

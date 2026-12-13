@@ -7,6 +7,8 @@
 // task downloads into before it is swapped in.
 const char *ALBUM_ART = "/album.jpg";
 const char *ALBUM_ART_DOWNLOAD = "/album_dl.jpg";
+// Free SPIFFS space made before each album-art download (coverArchiveMakeRoom)
+const size_t ALBUM_ART_MIN_FREE = 200 * 1024;
 
 // Keeps a copy of the album-art pixels that the pause icon covers, captured
 // while the JPEG is decoded, so the icon can be removed instantly without
