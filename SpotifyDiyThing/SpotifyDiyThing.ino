@@ -170,7 +170,8 @@ void setup()
   refreshToken[0] = '\0';
   // No config yet (or no Spotify app details): the Spotify setup page below
   // asks for them once WiFi is up, so this no longer opens the WiFi portal
-  if (!fetchConfigFile(refreshToken, clientId, clientSecret))
+  if (!fetchConfigFile(refreshToken, sizeof(refreshToken), clientId, sizeof(clientId), clientSecret,
+                       sizeof(clientSecret)))
   {
     clientId[0] = '\0';
     clientSecret[0] = '\0';

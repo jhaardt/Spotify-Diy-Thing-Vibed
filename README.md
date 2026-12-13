@@ -189,6 +189,8 @@ The setup page opens automatically. Tap **Configure WiFi**, choose your WiFi (2.
 
 Already have a refresh token for the same Spotify app (e.g. from an earlier setup)? Paste it under *Already have a refresh token?* on the same page instead of logging in. The device checks it with Spotify before saving it.
 
+The page only accepts its own form and logins started from it. A tab left open while the device restarted says *This form is out of date*: open the setup page again.
+
 The address only matters for this one login. The device saves the login, so it keeps working if its address changes later or you take it to another network. Only if you log in again (*BOOT → Spotify → Log in again* at the bottom, or after an *erase*) does the Redirect URI have to match the current address; add the new one in the dashboard. The same page changes the Client ID and secret.
 
 ---
@@ -254,7 +256,7 @@ The menu has 4 big tiles (in portrait: 4 full-width rows); each opens its own pa
 | Tile | Page |
 | --- | --- |
 | **Spotify** | Your Spotify devices that are online right now. Tap one to move the music there, tap its ☆ to lock it as the device the play button starts on (see [Choosing where the music plays](#devices)). The tile shows the locked device. At the bottom, *Log in again* restarts into the Spotify login (step 4), e.g. to switch accounts. |
-| **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network or Spotify app details. Your current WiFi stays saved until you save a new one. |
+| **WiFi** | *Open WiFi setup*: restarts into the WiFi setup page (step 3) to change network. (The Spotify app details are on the Spotify setup page: *Spotify → Log in again*.) Your current WiFi stays saved until you save a new one. |
 | **Screen** | 4 previews of the player screen, one per orientation (Landscape, Portrait, Landscape 180°, Portrait 180°), each drawn as it would look on the screen as you hold it now. Tap one to use it. Setup screens (WiFi, login) always show in landscape. |
 | **Screensaver** | The top row turns it **On** or **Off** (tap anywhere on it). Below that, `-` / `+` set how long playback must be paused without a touch before it starts: 30 sec, then 1, 2, 3, 4, 5, 6, 8, 10, 15, 20, 30, 45, 60 min (default 6 min). The bar at the bottom picks the look: **Shapes** (drifting triangles and covers), **Arcade** (your covers march in formation and a cannon shoots them apart), **Memory** (a pairs game with your covers as cards) or **Random** (the default: one of the three, picked anew each time it starts). In portrait the four looks are in two lines. |
 

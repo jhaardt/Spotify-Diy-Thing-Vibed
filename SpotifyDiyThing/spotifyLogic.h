@@ -849,14 +849,26 @@ static void imageAttemptFailed(const char *reason)
 
 static void installDownloadedImage()
 {
-  if (SPIFFS.exists(ALBUM_ART))
+  // SPIFFS can't rename onto an existing file: move the old cover aside
+  // first and put it back if the new one can't take its place
+  const char *ALBUM_ART_OLD = "/album_old.jpg";
+  if (SPIFFS.exists(ALBUM_ART_OLD))
   {
-    SPIFFS.remove(ALBUM_ART);
+    SPIFFS.remove(ALBUM_ART_OLD); // left over from a power cut mid-swap
   }
+  const bool hadOld = SPIFFS.exists(ALBUM_ART) && SPIFFS.rename(ALBUM_ART, ALBUM_ART_OLD);
   if (!SPIFFS.rename(ALBUM_ART_DOWNLOAD, ALBUM_ART))
   {
+    if (hadOld)
+    {
+      SPIFFS.rename(ALBUM_ART_OLD, ALBUM_ART);
+    }
     imageAttemptFailed("rename");
     return;
+  }
+  if (hadOld)
+  {
+    SPIFFS.remove(ALBUM_ART_OLD);
   }
 
   sp_Display->clearImage();

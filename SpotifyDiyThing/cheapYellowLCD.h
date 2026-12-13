@@ -1400,7 +1400,7 @@ private:
     }
     if (devicesNeedPages())
     {
-      char more[32];
+      char more[48];
       snprintf(more, sizeof(more), "More devices  %d/%d", devicePage + 1, devicePageCount());
       int y = top + perPage * DEVICE_ROW_H;
       tft.fillSmoothRoundRect(16, y + 3, screenWidth - 32, DEVICE_ROW_H - 6, 10, UI_TRACK, UI_INK);

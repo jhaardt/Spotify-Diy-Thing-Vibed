@@ -185,7 +185,7 @@ private:
     {
       backSlot = -1;
       for (int i = 0; i < CARD * CARD; i++)
-        backPixels[i] = (UI_TRACK >> 8) | (UI_TRACK << 8); // display byte order
+        backPixels[i] = (uint16_t)((UI_TRACK >> 8) | (UI_TRACK << 8)); // display byte order
     }
   }
 

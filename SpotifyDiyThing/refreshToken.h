@@ -27,6 +27,24 @@ char *clientIdRefresh;
 char *clientSecretRefresh;
 void (*saveAppDetails)();
 
+// Random values against forged requests from other pages and devices:
+// formToken is in the setup page's form and must come back with each POST
+// (another site can send the form but can't read the page to get it);
+// oauthState goes to Spotify with each login and must come back on the
+// callback, so only a login started from the setup page is accepted.
+static char formToken[33];
+static char oauthState[33];
+
+static void randomHex(char *out, size_t capacity)
+{
+  size_t i = 0;
+  for (; i + 1 < capacity; i++)
+  {
+    out[i] = "0123456789abcdef"[esp_random() & 0x0F];
+  }
+  out[i] = '\0';
+}
+
 WebServer server(80);
 static int httpsListenSocket = -1;
 static esp_tls_cfg_server_t httpsTlsConfig = {};
@@ -54,12 +72,14 @@ static int hexDigitValue(char digit)
   return -1;
 }
 
-static bool extractAuthorizationCode(const char *requestTarget, char *code, size_t codeCapacity)
+// URL-decoded value of the query parameter `name` ("code", "state") into code
+static bool extractQueryParam(const char *requestTarget, const char *name, char *code, size_t codeCapacity)
 {
   const char *pair = strchr(requestTarget, '?');
   if (pair == NULL)
     return false;
   ++pair;
+  const size_t nameLength = strlen(name);
 
   while (*pair != '\0')
   {
@@ -68,7 +88,7 @@ static bool extractAuthorizationCode(const char *requestTarget, char *code, size
       pairEnd = pair + strlen(pair);
 
     const char *equals = static_cast<const char *>(memchr(pair, '=', pairEnd - pair));
-    if (equals != NULL && equals - pair == 4 && memcmp(pair, "code", 4) == 0)
+    if (equals != NULL && (size_t)(equals - pair) == nameLength && memcmp(pair, name, nameLength) == 0)
     {
       const char *value = equals + 1;
       size_t outputLength = 0;
@@ -258,7 +278,18 @@ static void handleHttpsClient(int clientSocket)
     return;
   }
 
-  if (!extractAuthorizationCode(requestTarget, setupBuffers->code, sizeof(setupBuffers->code)))
+  // The login must have started on the setup page (state is used once)
+  char state[sizeof(oauthState)];
+  if (oauthState[0] == '\0' || !extractQueryParam(requestTarget, "state", state, sizeof(state)) ||
+      strcmp(state, oauthState) != 0)
+  {
+    sendHttpsError(tls, "400 Bad Request", "This login wasn't started on the setup page. Start it there again.");
+    esp_tls_server_session_delete(tls);
+    return;
+  }
+  oauthState[0] = '\0';
+
+  if (!extractQueryParam(requestTarget, "code", setupBuffers->code, sizeof(setupBuffers->code)))
   {
     sendHttpsError(tls, "400 Bad Request", "Spotify didn't send a valid login code.");
     esp_tls_server_session_delete(tls);
@@ -294,7 +325,8 @@ static bool startHttpsCallbackServer()
   httpsTlsConfig.servercert_bytes = sizeof(tlsServerCert);
   httpsTlsConfig.serverkey_buf = reinterpret_cast<const unsigned char *>(tlsServerKey);
   httpsTlsConfig.serverkey_bytes = sizeof(tlsServerKey);
-  httpsTlsConfig.tls_handshake_timeout_ms = 15000;
+  // Short: one client at a time, and the setup screen waits meanwhile
+  httpsTlsConfig.tls_handshake_timeout_ms = 8000;
 
   const int listenSocket = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
   if (listenSocket < 0)
@@ -358,7 +390,7 @@ static void serviceHttpsCallback()
   }
 
   timeval receiveTimeout = {};
-  receiveTimeout.tv_sec = 15;
+  receiveTimeout.tv_sec = 5;
   if (setsockopt(clientSocket, SOL_SOCKET, SO_RCVTIMEO, &receiveTimeout, sizeof(receiveTimeout)) < 0)
   {
     Serial.printf("Unable to set HTTPS callback timeout: %d\n", errno);
@@ -427,7 +459,7 @@ void handleRoot()
       "<meta name='viewport' content='width=device-width,initial-scale=1'>"
       "<title>Connect Spotify</title>%s</head><body><div class='wrap'>"
       "<h1>Connect Spotify</h1><h3>Spotify DIY Thing</h3>"
-      "<form method='post' action='/setup'>"
+      "<form method='post' action='/setup'><input type='hidden' name='session' value='%s'>"
       "<div class='step'><span class='n'>1</span><div>Create an app in the "
       "<a href='https://developer.spotify.com/dashboard' target='_blank' rel='noopener'>Spotify Developer Dashboard</a> "
       "and enter its details:</div></div>"
@@ -454,6 +486,7 @@ void handleRoot()
       "b.textContent=ok?'Copied':'Selected, copy it now'}"
       "</script></body></html>",
       WEB_STYLE_LINK,
+      formToken,
       validAppValue(clientIdRefresh) ? clientIdRefresh : "",
       secretSaved ? "Saved. Leave empty to keep it" : "Client secret",
       secretSaved ? "" : " required",
@@ -555,6 +588,12 @@ static void useTokenFromForm()
 // token or send the browser on to Spotify's login
 void handleSetupForm()
 {
+  if (server.arg("session") != formToken)
+  {
+    sendHttpPage(403, "Something went wrong",
+                 "This form is out of date. <a href='/'>Open the setup page again</a>");
+    return;
+  }
   if (!saveAppDetailsFromForm())
   {
     return;
@@ -566,11 +605,12 @@ void handleSetupForm()
     return;
   }
 
+  randomHex(oauthState, sizeof(oauthState));
   char *authorizeUrl = setupBuffers->smallPage;
   snprintf(authorizeUrl, sizeof(setupBuffers->smallPage),
            "https://accounts.spotify.com/authorize?client_id=%s&response_type=code&redirect_uri=%s"
-           "&scope=user-read-playback-state%%20user-modify-playback-state",
-           clientIdRefresh, callbackURI);
+           "&scope=user-read-playback-state%%20user-modify-playback-state&state=%s",
+           clientIdRefresh, callbackURI, oauthState);
   server.sendHeader("Location", authorizeUrl);
   server.send(303, "text/plain", "");
 }
@@ -595,6 +635,9 @@ bool launchRefreshTokenFlow(SpotifyArduino *spotifyObj, char *clientId, char *cl
     Serial.println("No memory for the Spotify setup page");
     return false;
   }
+
+  randomHex(formToken, sizeof(formToken));
+  oauthState[0] = '\0';
 
   const String deviceIP = WiFi.localIP().toString();
   snprintf(callbackURI, sizeof(callbackURI), "https%%3A%%2F%%2F%s%%2Fcallback%%2F",
