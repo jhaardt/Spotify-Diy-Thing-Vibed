@@ -24,7 +24,8 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
                               cover archive straight to the panel; only the card back (11 KB) is kept in memory
   coverArchive.h              Ring buffer of 24 album covers on SPIFFS (/ss0..23.jpg) for the screensaver;
                               written by the polling task after downloads: every new album until full,
-                              then every 5th replaces the oldest
+                              then every 5th replaces the oldest; coverArchiveMakeRoom() deletes the oldest
+                              before each download until ALBUM_ART_MIN_FREE (200 KB) of SPIFFS is free
   touchScreen.h               Touch zone hit-testing for the CYD (prev / play-pause / next / text)
   yieldingClient.h            Client wrapper that sleeps instead of busy-waiting on network reads
   CYD28_TouchscreenR.{h,cpp}  Bit-banged XPT2046 driver for the CYD (third-party, MIT)
@@ -115,7 +116,7 @@ Consistency rules that are easy to break:
 - **Optimistic UI.** Taps update the pause icon and progress bar immediately; a failed command reverts only if no newer command was issued.
 - **Generations.** Each playback command gets an incrementing generation. Snapshots tagged with an older generation than `issuedCommandGeneration` are dropped, so a slow poll never undoes a tap.
 - **Settle window.** For 2.5 s after a successful play/pause, a snapshot that disagrees on play state is ignored and re-polled.
-- **Album art swap.** The old cover stays until the new file fully downloads; then the main loop renames `/album_dl.jpg` → `/album.jpg` and decodes it. Only one download is in flight; failures back off 2 s → 30 s. `SpotifyCallback` strings point into library buffers, so anything kept past a callback must be copied (see `copySpotifyText`).
+- **Album art swap.** The old cover stays until the new file fully downloads (the patched `getImage` reads the whole Content-Length into RAM, then writes the file once; the size is checked after `flush()`); then the main loop renames `/album_dl.jpg` → `/album.jpg` and decodes it. Only one download is in flight; failures back off 2 s → 30 s. `processImageInfo` picks the image closest to 300 px wide by size, not by list position, and `drawImagefromFile` scales from the JPEG's real width so the cover stays within `COVER_MAX_SIZE` (160 px). `SpotifyCallback` strings point into library buffers, so anything kept past a callback must be copied (see `copySpotifyText`).
 - Use `timeReached()` for deadline checks so `millis()` wraparound is handled.
 
 ### Display details
@@ -155,7 +156,7 @@ pip install pillow fonttools
 python scripts/generate_ui_assets.py
 ```
 
-**Arduino IDE:** possible but second-class. None of the PlatformIO scripts run, so you must copy `DisplayConfig/User_Setup.h` into TFT_eSPI, disable `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, and still generate `tlsCredentials.h`.
+**Arduino IDE:** possible but second-class. None of the PlatformIO scripts run, so you must copy `DisplayConfig/User_Setup.h` into TFT_eSPI, disable `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, and still generate `tlsCredentials.h`. The library's other patches (5 s timeout, 2xx success, `getImage` reading the full cover) are missing there too.
 
 ## Tests
 

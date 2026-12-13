@@ -65,7 +65,7 @@ Album art · title · artist · progress · touch controls · three screensavers
 - **Network in the background.** All Spotify traffic runs on the ESP32's other core, so the screen never stutters while waiting.
 - **No flicker from stale replies.** Answers older than your last tap are ignored.
 - **Faster track changes.** Polls right after skipping and as soon as a song ends.
-- **Robust album art.** The old cover stays until the new one has fully downloaded; failed downloads retry with back-off.
+- **Robust album art.** The old cover stays until the new one has fully downloaded (checked against its size); failed downloads retry with back-off. The ~300 px cover is picked by size, and old screensaver covers make room when storage runs low.
 - **Resume after a long pause.** If Spotify no longer has an active device, playback is transferred to your locked device, or else to one of your devices that is online.
 - **WiFi recovery.** Reconnects after 30 seconds offline.
 
@@ -79,13 +79,15 @@ Album art · title · artist · progress · touch controls · three screensavers
 - Arduino ESP32 core 3.x support (2.x still works).
 - Helper scripts in [scripts/](scripts/):
 
+  <!-- AUTO-GENERATED from scripts/: one row per script -->
   | Script | Does |
   | --- | --- |
   | `add_network_include.py` | makes `Network.h` resolve |
-  | `suppress_spotify_sensitive_logs.py` | patches SpotifyArduino: no token logging, 5 s timeout, any 2xx counts as success, correct `transferPlayback` JSON |
+  | `suppress_spotify_sensitive_logs.py` | patches SpotifyArduino: no token logging, 5 s timeout, any 2xx counts as success, correct `transferPlayback` JSON, album art downloaded in full (the original cut covers off) |
   | `generate_tls_credentials.py` | creates the HTTPS certificate and key |
   | `generate_ui_assets.py` | renders fonts and icons into `uiAssets.h` and the web font into `webAssets.h` (only after changing them; needs `pip install pillow fonttools`) |
   | `render_readme_images.py` | draws the pictures in `images/` (screens, screensavers, the back of the board) from the firmware's layout, fonts and icons, with made-up covers and tracks, plus the README's headings and buttons |
+  <!-- /AUTO-GENERATED -->
 
 - Custom partition table ([partitions_cyd.csv](partitions_cyd.csv)) with a 2.5 MB app.
 - The web flasher is rebuilt from `main` by GitHub Actions on every push.
@@ -292,6 +294,7 @@ Possible, but second-class: none of the PlatformIO build scripts run. You must:
 
 - generate `tlsCredentials.h` as above
 - turn off `SPOTIFY_DEBUG` in the SpotifyArduino library by hand, so it doesn't log tokens
+- expect cut-off album covers now and then: the library's download fix is also applied by a build script
 - replace TFT_eSPI's `User_Setup.h` with [DisplayConfig/User_Setup.h](DisplayConfig/User_Setup.h)
 
 | Library | Purpose | Library manager |
