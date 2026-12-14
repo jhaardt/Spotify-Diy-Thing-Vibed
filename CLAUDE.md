@@ -28,6 +28,8 @@ SpotifyDiyThing/              PlatformIO src_dir and Arduino sketch folder
                               before each download until ALBUM_ART_MIN_FREE (200 KB) of SPIFFS is free
   touchScreen.h               Touch zone hit-testing for the CYD (prev / play-pause / next / text)
   yieldingClient.h            Client wrapper that sleeps instead of busy-waiting on network reads
+  keepAliveClient.h           Client wrapper that keeps the TLS connection open between requests (HTTP/1.0 keep-alive)
+  perfStats.h                 Timers, heap/stack and connection counters, only with -DPERF_STATS (else PERF_SCOPE is empty)
   CYD28_TouchscreenR.{h,cpp}  Bit-banged XPT2046 driver for the CYD (third-party, MIT)
   refreshToken.h              Spotify setup: HTTP page on :80 (app details form, login link, refresh token form), HTTPS callback on :443 via esp_tls
   tlsCredentials.h            GENERATED, gitignored. Self-signed cert + private key for the callback
@@ -45,7 +47,8 @@ scripts/                      PlatformIO extra_scripts + standalone generators
   add_network_include.py      (pre) adds the core's Network library to CPPPATH so Network.h resolves
   suppress_spotify_sensitive_logs.py  (pre) patches .pio/libdeps/<env>/SpotifyArduino: no token logging,
                               5 s timeout, any 2xx counts as success for player commands, getImage(Stream) reads the
-                              whole Content-Length into RAM and writes the file once (the shipped one cut covers off)
+                              whole Content-Length into RAM and then writes the file in 4 KB chunks (the shipped one cut covers off)
+  perf_test.py                Standalone: benchmark over serial against a -DPERF_STATS build (see Tests)
   generate_tls_credentials.py Standalone: writes SpotifyDiyThing/tlsCredentials.h via OpenSSL
   generate_ui_assets.py       Standalone: renders fonts/Jost into SpotifyDiyThing/uiAssets.h and webAssets.h (needs pillow, fonttools)
   render_readme_images.py     Standalone: draws images/*.png (player, portrait, settings, screensaver settings, Shapes / Arcade / Memory,
@@ -98,7 +101,8 @@ Include order matters because the headers share globals (`spotify`, `client`, `r
 `spotifyLogic.h` is the core. Read its header comment before changing anything there.
 
 - **Background FreeRTOS task** (`spotifyPollingTask`, 12 KB stack, priority 1, pinned to core 0 next to WiFi; `loop()` runs on core 1) owns all network I/O: polling `getCurrentlyPlaying` every 2 s (2 s after the first error, then 10 s), play/pause/next/previous, album-art downloads to `/album_dl.jpg`, and forced WiFi reconnects after 30 s offline.
-  SpotifyArduino talks through `YieldingClient` (`yieldingClient.h`), which sleeps 1 ms whenever no data is ready. The library otherwise busy-waits for replies, which starved IDLE0 (task watchdog reset) on core 0 and stalled `loop()` on core 1. Don't hand the raw `WiFiClientSecure` to the library.
+  SpotifyArduino talks through `KeepAliveClient` → `YieldingClient` → `WiFiClientSecure` (`spotifyNet` in the `.ino`). `YieldingClient` (`yieldingClient.h`) sleeps 1 ms whenever no data is ready. The library otherwise busy-waits for replies, which starved IDLE0 (task watchdog reset) on core 0 and stalled `loop()` on core 1. Don't hand the raw `WiFiClientSecure` to the library.
+  `KeepAliveClient` (`keepAliveClient.h`) adds `Connection: keep-alive` to the library's HTTP/1.0 requests, follows each response (status, Content-Length, Connection), and on `stop()` keeps the connection if the response was read to its end, draining what the library left unread. It also reuses the connection on the next `connect()` to the same host. This saves a TLS handshake per request: polls ~850 → ~400 ms, commands ~800 → ~300 ms. A kept connection that stays silent for 2.5 s is closed so the next request reconnects. The cost is ~20 KB of heap held by the open connection (largest free block ~88 → ~45 KB on the player screen; the minimum free heap, set by the screensavers, is unchanged). Cover downloads still need two handshakes, to i.scdn.co and back.
 - **Main loop** (`loop()`, ~15 ms cadence) never touches the network. It handles touch, drains result queues, updates the screen, and redraws the progress bar every 200 ms from a local clock.
 
 Communication:
@@ -116,7 +120,7 @@ Consistency rules that are easy to break:
 - **Optimistic UI.** Taps update the pause icon and progress bar immediately; a failed command reverts only if no newer command was issued.
 - **Generations.** Each playback command gets an incrementing generation. Snapshots tagged with an older generation than `issuedCommandGeneration` are dropped, so a slow poll never undoes a tap.
 - **Settle window.** For 2.5 s after a successful play/pause, a snapshot that disagrees on play state is ignored and re-polled.
-- **Album art swap.** The old cover stays until the new file fully downloads (the patched `getImage` reads the whole Content-Length into RAM, then writes the file once; the size is checked after `flush()`); then the main loop renames `/album_dl.jpg` → `/album.jpg` and decodes it (SPIFFS can't rename onto an existing file, so the old cover goes to `/album_old.jpg` first and comes back if the rename fails). Only one download is in flight; failures back off 2 s → 30 s. `processImageInfo` picks the image closest to 300 px wide by size, not by list position, and `drawImagefromFile` scales from the JPEG's real width so the cover stays within `COVER_MAX_SIZE` (160 px). `SpotifyCallback` strings point into library buffers, so anything kept past a callback must be copied (see `copySpotifyText`).
+- **Album art swap.** The old cover stays until the new file fully downloads (the patched `getImage` reads the whole Content-Length into RAM, then writes the file in 4 KB chunks (a single 30 KB write sometimes came back short after a long SPIFFS garbage collection); the size is checked after `flush()`); then the main loop renames `/album_dl.jpg` → `/album.jpg` and decodes it (SPIFFS can't rename onto an existing file, so the old cover goes to `/album_old.jpg` first and comes back if the rename fails). Only one download is in flight; failures back off 2 s → 30 s. `processImageInfo` picks the image closest to 300 px wide by size, not by list position, and `drawImagefromFile` scales from the JPEG's real width so the cover stays within `COVER_MAX_SIZE` (160 px). `SpotifyCallback` strings point into library buffers, so anything kept past a callback must be copied (see `copySpotifyText`).
 - Use `timeReached()` for deadline checks so `millis()` wraparound is handled.
 
 ### Display details
@@ -168,11 +172,14 @@ There is no unit test suite and no `test/` directory. Verification today is:
 2. **CI.** `test-build.yml` compiles the sketch with `arduino-cli` on pushes to non-main branches (it is `continue-on-error`, so a red step won't fail the job: check the log). `build-deploy-webflash.yml` does the PlatformIO `cyd` build on `main`. `build-deploy-webflash.yml` generates `tlsCredentials.h` for `192.168.5.177` before building; `test-build.yml` does not, so its compile can fail on the missing header.
 3. **On hardware** for anything touching touch, networking, OAuth, or timing. Watch the serial monitor for `Spotify polling error`, `Album art failed`, and stack/heap crashes from the background task.
 
+4. **Benchmark** for anything touching drawing, the polling task or the network. Build and flash with the timers: `PLATFORMIO_BUILD_FLAGS=-DPERF_STATS python -m platformio run -e cyd -t upload`, then `python scripts/perf_test.py COM3 --out before.json` (about 2 minutes; it plays, pauses and skips the user's Spotify, opens the device page and runs each screensaver), change the code, repeat with `--out after.json` and run `python scripts/perf_test.py --compare before.json after.json`. Run twice each: network times vary ±20–50 % and cover decode times depend on the track. The PERF build also accepts serial commands (`perf`, `toggle`, `next`, `ss0`..`ss2`, `wake`, `devices`, `close`, see `handlePerfCommand`). Flash the normal build afterwards.
+
 If you add host-side tests, PlatformIO's `pio test -e native` with a `[env:native]` is the natural fit; logic in `spotifyLogic.h` would first need to be separated from Arduino/FreeRTOS calls.
 
 ## Conventions
 
 - Header-only modules, global state, Arduino style. Match the surrounding brace style of the file you're editing (`spotifyLogic.h` uses Allman braces).
 - Fixed-size `char` buffers everywhere; copy with `snprintf`/`copySpotifyText` and always null-terminate. No `String` in hot paths except existing CYD text layout.
+- Draw text through `useUiFont()` / `drawUiText` instead of `tft.loadFont`: the loaded font stays cached (loading parses all glyph metrics), and `releaseUiFont()` frees it where the heap is needed (screensavers).
 - Keep the main loop non-blocking: any new network call belongs in the background task as a new `SpotifyCommandType`.
 - Guard core-version-specific code with `ESP_ARDUINO_VERSION_MAJOR` checks; both core 2.x and 3.x are supported.

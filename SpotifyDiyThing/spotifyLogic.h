@@ -387,7 +387,11 @@ static bool pollCurrentlyPlaying()
 
   memset(&spotifyPlaybackResponse, 0, sizeof(spotifyPlaybackResponse));
   spotifyPlaybackResponse.generation = completedCommandGeneration;
-  int status = spotify.getCurrentlyPlaying(handleCurrentlyPlaying, SPOTIFY_MARKET);
+  int status;
+  {
+    PERF_SCOPE(PERF_POLL);
+    status = spotify.getCurrentlyPlaying(handleCurrentlyPlaying, SPOTIFY_MARKET);
+  }
   unlockSpotifyClient();
 
   if (status != 200 && status != 204)
@@ -492,6 +496,7 @@ static bool resumeOnAvailableDevice()
 
 static bool executePlaybackCommand(const SpotifyCommand &command)
 {
+  PERF_SCOPE(PERF_COMMAND);
   if (!lockSpotifyClient())
   {
     Serial.println("Failed to lock Spotify client for command");
@@ -535,6 +540,7 @@ static bool executePlaybackCommand(const SpotifyCommand &command)
 
 static bool downloadAlbumArt(char *url)
 {
+  PERF_SCOPE(PERF_IMAGE);
   if (SPIFFS.exists(ALBUM_ART_DOWNLOAD))
   {
     SPIFFS.remove(ALBUM_ART_DOWNLOAD);
@@ -596,6 +602,7 @@ static bool collectDevice(SpotifyDevice device, int index, int numDevices)
 
 static void listDevices(bool connected)
 {
+  PERF_SCOPE(PERF_DEVICES);
   memset(&taskDeviceList, 0, sizeof(taskDeviceList)); // zeroed: the main loop compares lists with memcmp
   taskDeviceList.status = -1;
   if (connected && lockSpotifyClient())
@@ -1141,6 +1148,7 @@ void updateScreensaver()
 
 void updateCurrentlyPlaying(boolean forceUpdate)
 {
+  PERF_SCOPE(PERF_UPDATE);
   if (forceUpdate)
   {
     Serial.println("Forcing Spotify update");

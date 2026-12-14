@@ -95,16 +95,41 @@ void drawIconRows(int centerX, int centerY, const uint8_t *glyph, uint16_t glyph
   tft.pushImage(centerX - UI_ICON_SIZE / 2, centerY - rows / 2, UI_ICON_SIZE, rows, iconBuffer);
 }
 
+// The Jost font loaded into tft (it holds one smooth font at a time).
+// loadFont parses every glyph's metrics into 7 fresh mallocs (~5 KB for the
+// text fonts), so a font stays loaded between texts and is only swapped when
+// another one is needed. releaseUiFont() hands the memory back, e.g. before a
+// screensaver (Arcade loads its fonts itself, checking the heap first).
+const uint8_t *loadedUiFont = nullptr;
+
+void useUiFont(const uint8_t *font)
+{
+  if (tft.fontLoaded && loadedUiFont == font)
+  {
+    return;
+  }
+  tft.loadFont(font); // unloads the previous font itself
+  loadedUiFont = font;
+}
+
+void releaseUiFont()
+{
+  if (tft.fontLoaded)
+  {
+    tft.unloadFont();
+  }
+  loadedUiFont = nullptr;
+}
+
 // Draws a string in one of the Jost fonts. Top-left datum unless told otherwise.
 void drawUiText(const uint8_t *font, const String &text, int x, int y, uint16_t color, uint8_t datum = TL_DATUM,
                 uint16_t background = UI_INK)
 {
-  tft.loadFont(font);
+  useUiFont(font);
   tft.setTextColor(color, background);
   tft.setTextDatum(datum);
   tft.drawString(text, x, y);
   tft.setTextDatum(TL_DATUM);
-  tft.unloadFont();
 }
 
 // This next function will be called during decoding of the jpeg file to
@@ -277,6 +302,7 @@ public:
       return;
     }
 
+    PERF_SCOPE(PERF_PROGRESS);
     if (drawProgressWithTime(barPosSub, barWidth, progressSeconds, durationSeconds))
     {
       lastBarXWidth = barXWidth;
@@ -326,6 +352,7 @@ public:
       return; // drawn when the screensaver / menu ends
     }
 
+    PERF_SCOPE(PERF_TRACK_TEXT);
     tft.fillRect(0, lines[0].y, screenWidth, screenHeight - lines[0].y, UI_INK);
     for (int i = 0; i < NUM_LINES; i++)
     {
@@ -335,6 +362,7 @@ public:
 
   void checkForInput()
   {
+    PERF_SCOPE(PERF_INPUT);
     bool bootPressed = pollBootButton();
 
     if (menuActive)
@@ -363,17 +391,21 @@ public:
       {
         wakeScreensaver();
       }
-      else if (runningStyle == SCREENSAVER_ARCADE)
-      {
-        arcadeScreensaver.update();
-      }
-      else if (runningStyle == SCREENSAVER_MEMORY)
-      {
-        memoryScreensaver.update();
-      }
       else
       {
-        screensaver.update();
+        PERF_SCOPE(PERF_SS_FRAME);
+        if (runningStyle == SCREENSAVER_ARCADE)
+        {
+          arcadeScreensaver.update();
+        }
+        else if (runningStyle == SCREENSAVER_MEMORY)
+        {
+          memoryScreensaver.update();
+        }
+        else
+        {
+          screensaver.update();
+        }
       }
       return;
     }
@@ -628,6 +660,7 @@ public:
     stopTextScroll();
     coverFlashActive = false;
     buttonHighlightActive = false;
+    releaseUiFont(); // the screensavers need the heap
     screensaverActive = true;
     runningStyle = userSettings.screensaverStyle;
     if (runningStyle == SCREENSAVER_RANDOM)
@@ -695,6 +728,40 @@ public:
   {
     return menuActive;
   }
+
+#ifdef PERF_STATS
+  // Benchmark commands (handlePerfCommand in SpotifyDiyThing.ino)
+  void perfStartScreensaver(uint8_t style)
+  {
+    uint8_t saved = userSettings.screensaverStyle;
+    stopScreensaver();
+    if (menuActive)
+    {
+      closeMenu();
+    }
+    userSettings.screensaverStyle = style;
+    startScreensaver();
+    slowPolling = true;
+    userSettings.screensaverStyle = saved;
+  }
+
+  void perfOpenDevicePage()
+  {
+    if (!menuActive)
+    {
+      openMenu();
+    }
+    showMenuPage(MENU_PAGE_SPOTIFY);
+  }
+
+  void perfCloseMenu()
+  {
+    if (menuActive)
+    {
+      closeMenu();
+    }
+  }
+#endif
 
 private:
   bool screensaverActive = false;
@@ -797,6 +864,7 @@ private:
   // (restorePlaybackOverlay in spotifyLogic.h).
   void redrawPlayerScreen()
   {
+    PERF_SCOPE(PERF_REDRAW);
     showDefaultScreen();
     playbackPausedOverlayVisible = false;
     pauseOverlayBackup.invalidate();
@@ -1101,6 +1169,7 @@ private:
 
   void drawMenu()
   {
+    PERF_SCOPE(PERF_MENU_DRAW);
     lastBarXWidth = -1;
     switch (menuPage)
     {
@@ -1170,9 +1239,8 @@ private:
     {
       int x, y, w, h;
       menuGridCell(cell, x, y, w, h);
-      tft.loadFont(FONT_BODY);
+      useUiFont(FONT_BODY);
       String value = fitText(values[cell], w - 24); // device names can be long
-      tft.unloadFont();
       tft.fillSmoothRoundRect(x + 4, y + 4, w - 8, h - 8, 10, UI_TRACK, UI_INK);
       int midY = y + h / 2;
       drawUiText(FONT_TITLE, titles[cell], x + w / 2, midY - 10, UI_PAPER, MC_DATUM, UI_TRACK);
@@ -1455,10 +1523,9 @@ private:
     }
     int textRight = showStar ? x + w - LOCK_ZONE_W : x + w - 14;
 
-    tft.loadFont(FONT_BODY);
+    useUiFont(FONT_BODY);
     int stateW = state[0] != '\0' ? tft.textWidth(state) + 10 : 0;
     String name = fitText(device.name, textRight - (x + 14) - stateW);
-    tft.unloadFont();
 
     uint16_t nameColor = !online || device.isRestricted ? UI_MUTED : (locked ? UI_YELLOW : UI_PAPER);
     drawUiText(FONT_BODY, name, x + 14, midY, nameColor, ML_DATUM, UI_TRACK);
@@ -2060,12 +2127,11 @@ private:
   void setLine(int i, const String &text)
   {
     TextLine &l = lines[i];
-    tft.loadFont(l.font);
+    useUiFont(l.font);
     l.full = text;
     l.width = tft.textWidth(text);
     l.overflows = l.width > textViewWidth();
     l.fitted = fitText(text, textViewWidth());
-    tft.unloadFont();
     l.offset = 0;
     l.phase = SCROLL_IDLE;
   }
@@ -2248,6 +2314,7 @@ private:
 
   int drawImagefromFile(const char *imageFileUri)
   {
+    PERF_SCOPE(PERF_COVER);
     unsigned long lTime = millis();
     if (!jpeg.open((const char *)imageFileUri, myOpen, myClose, myRead, mySeek, JPEGDraw))
     {

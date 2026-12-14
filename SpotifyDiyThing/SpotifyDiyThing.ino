@@ -67,8 +67,12 @@
 
 WiFiClientSecure client;
 
+// SpotifyArduino -> KeepAliveClient (reuses the connection) -> YieldingClient
+// (sleeps while waiting) -> WiFiClientSecure
 #include "yieldingClient.h"
-YieldingClient spotifyNet(client); // what SpotifyArduino talks through (see yieldingClient.h)
+YieldingClient yieldingNet(client);
+#include "keepAliveClient.h"
+KeepAliveClient spotifyNet(yieldingNet); // what SpotifyArduino talks through
 
 // Called from the waiting loops of the WiFi setup page and the Spotify login
 // (WifiManagerHandler.h, refreshToken.h) so the settings menu opens there too
@@ -84,6 +88,8 @@ void serviceSetupScreen();
 // Internal includes
 // ----------------------------
 #include "refreshToken.h"
+
+#include "perfStats.h" // empty unless built with -DPERF_STATS
 
 #include "spotifyDisplay.h"
 
@@ -224,6 +230,60 @@ void setup()
   }
 }
 
+#if defined(PERF_STATS) && defined(YELLOW_DISPLAY)
+// Benchmark commands for scripts/perf_test.py; each answers "PERF ok <command>"
+bool handlePerfCommand(const char *line)
+{
+  if (strcmp(line, "perf") == 0)
+  {
+    perfReport();
+    return true;
+  }
+  if (strcmp(line, "playing") == 0)
+  {
+    Serial.printf("PERF playing %d\n", currentPlaybackIsPlaying ? 1 : 0);
+    return true;
+  }
+  if (strcmp(line, "toggle") == 0)
+  {
+    toggleSpotifyPlayback();
+  }
+  else if (strcmp(line, "play") == 0 || strcmp(line, "pause") == 0)
+  {
+    if (currentPlaybackIsPlaying != (line[1] == 'l'))
+    {
+      toggleSpotifyPlayback();
+    }
+  }
+  else if (strcmp(line, "next") == 0 || strcmp(line, "prev") == 0)
+  {
+    skipSpotifyTrack(line[0] == 'n');
+  }
+  else if (strncmp(line, "ss", 2) == 0 && line[2] >= '0' && line[2] <= '2' && line[3] == '\0')
+  {
+    cyd.perfStartScreensaver(line[2] - '0');
+  }
+  else if (strcmp(line, "wake") == 0)
+  {
+    wakeScreensaver();
+  }
+  else if (strcmp(line, "devices") == 0)
+  {
+    cyd.perfOpenDevicePage();
+  }
+  else if (strcmp(line, "close") == 0)
+  {
+    cyd.perfCloseMenu();
+  }
+  else
+  {
+    return false;
+  }
+  Serial.printf("PERF ok %s\n", line);
+  return true;
+}
+#endif
+
 // "menu" + newline over USB serial opens the settings menu. The flasher
 // page's "Open settings menu" button sends it (GitHubPages/index.html) and
 // waits for one of the two replies, so keep their wording in sync.
@@ -244,6 +304,12 @@ void handleSerialCommands()
     }
     line[length] = '\0';
     length = 0;
+#if defined(PERF_STATS) && defined(YELLOW_DISPLAY)
+    if (handlePerfCommand(line))
+    {
+      continue;
+    }
+#endif
     if (strcmp(line, "menu") != 0)
     {
       continue;
@@ -269,17 +335,20 @@ void serviceSetupScreen()
 
 void loop()
 {
-  handleSerialCommands();
+  { // timed block (PERF_STATS builds): the work, not the delay
+    PERF_SCOPE(PERF_LOOP);
+    handleSerialCommands();
 
-  drd->loop();
+    drd->loop();
 
-  spotifyDisplay->checkForInput();
+    spotifyDisplay->checkForInput();
 
-  updateCurrentlyPlaying(false);
+    updateCurrentlyPlaying(false);
 
-  updateProgressBar();
+    updateProgressBar();
 
-  updateScreensaver();
+    updateScreensaver();
+  }
   // The screensaver paces its own frames; a long sleep here would cap its frame rate
   delay(spotifyDisplay->isScreensaverActive() ? 1 : 15);
 }

@@ -72,7 +72,9 @@ def patch_header(source):
 # Content-Length is reached and only then returns true.
 GET_IMAGE_STREAM_START = "bool SpotifyArduino::getImage(char *imageUrl, Stream *file)\n{"
 GET_IMAGE_STREAM_END = "return (totalLength > 0); //Probably could be improved!\n}"
-GET_IMAGE_STREAM_MARKER = "// patched v2: read until Content-Length, into RAM"
+GET_IMAGE_STREAM_MARKER = "// patched v3: read until Content-Length, into RAM"
+# End of an older patched version, so a library patched before is patched again
+GET_IMAGE_PATCHED_END = "\n    closeClient();\n    return complete;\n}"
 GET_IMAGE_STREAM_FIXED = GET_IMAGE_STREAM_START + """
     """ + GET_IMAGE_STREAM_MARKER + """ (scripts/suppress_spotify_sensitive_logs.py)
     int totalLength = commonGetImage(imageUrl);
@@ -87,6 +89,7 @@ GET_IMAGE_STREAM_FIXED = GET_IMAGE_STREAM_START + """
         uint8_t *image = (uint8_t *)malloc(totalLength);
         uint8_t buff[128] = {0};
         int received = 0;
+        size_t written = 0;
         bool writeFailed = false;
         unsigned long lastDataAt = millis();
         while (received < totalLength && (client->connected() || client->available() > 0) &&
@@ -120,14 +123,35 @@ GET_IMAGE_STREAM_FIXED = GET_IMAGE_STREAM_START + """
 
         if (received == totalLength && image != NULL)
         {
-            writeFailed = file->write(image, totalLength) != (size_t)totalLength;
+            // In chunks: one 30 KB write sometimes came back short after a long
+            // SPIFFS garbage collection. A chunk that writes nothing is retried.
+            int stalls = 0;
+            while (written < (size_t)totalLength && stalls < 3)
+            {
+                size_t chunk = totalLength - written;
+                if (chunk > 4096)
+                    chunk = 4096;
+                size_t w = file->write(image + written, chunk);
+                if (w == 0)
+                {
+                    stalls++;
+                    delay(20);
+                    continue;
+                }
+                written += w;
+            }
+            writeFailed = written != (size_t)totalLength;
+        }
+        else if (image == NULL)
+        {
+            written = received;
         }
         free(image);
         complete = received == totalLength && !writeFailed;
         if (!complete)
         {
-            Serial.printf("getImage: %d of %d bytes%s%s, connected %d, available %d, %lu ms since data\\n",
-                          received, totalLength, image != NULL ? "" : " (no RAM, streamed)",
+            Serial.printf("getImage: %d of %d bytes%s, %u written%s, connected %d, available %d, %lu ms since data\\n",
+                          received, totalLength, image != NULL ? "" : " (no RAM, streamed)", (unsigned)written,
                           writeFailed ? ", file write failed" : "", (int)connectedAtEnd, availableAtEnd,
                           millis() - lastDataAt);
         }
@@ -159,10 +183,14 @@ def patch_source(source):
 
     if GET_IMAGE_STREAM_MARKER not in source:
         start = source.find(GET_IMAGE_STREAM_START)
-        end = source.find(GET_IMAGE_STREAM_END, start)
+        end_marker = GET_IMAGE_STREAM_END
+        end = source.find(end_marker, start)
+        if start >= 0 and end < 0:
+            end_marker = GET_IMAGE_PATCHED_END
+            end = source.find(end_marker, start)
         if start < 0 or end < 0:
             raise RuntimeError("Unexpected SpotifyArduino source; getImage(Stream) not found")
-        source = source[:start] + GET_IMAGE_STREAM_FIXED + source[end + len(GET_IMAGE_STREAM_END):]
+        source = source[:start] + GET_IMAGE_STREAM_FIXED + source[end + len(end_marker):]
     return source
 
 
