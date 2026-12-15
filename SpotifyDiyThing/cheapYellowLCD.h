@@ -1446,6 +1446,11 @@ private:
       drawDeviceMessage("Looking for devices\xE2\x80\xA6", "");
       return;
     }
+    if (spotifyDevices.status == 429)
+    {
+      drawDeviceMessage("Spotify is limiting requests.", "Try again in a few minutes.");
+      return;
+    }
     if (spotifyDevices.status != 200)
     {
       drawDeviceMessage("Couldn't load the devices.", "Tap here to try again.");

@@ -39,6 +39,19 @@ public:
   uint32_t reusedConnections = 0;
   uint32_t droppedConnections = 0; // reused but silent
 
+  // A response had status 429 (Too Many Requests) since the last call: true once,
+  // with the seconds from its Retry-After header (-1: none)
+  bool takeRateLimit(long &seconds)
+  {
+    if (!rateLimited)
+    {
+      return false;
+    }
+    rateLimited = false;
+    seconds = retryAfter;
+    return true;
+  }
+
   int connect(IPAddress ip, uint16_t port) override
   {
     closeConnection(); // only host names are reused
@@ -169,6 +182,8 @@ private:
   bool serverKeepsAlive = false;
   int status = 0;
   long contentLength = -1; // -1: no Content-Length header
+  long retryAfter = -1;    // -1: no Retry-After header
+  bool rateLimited = false; // see takeRateLimit
   long bodyRead = 0;
   char line[64];
   size_t lineLength = 0;
@@ -186,6 +201,7 @@ private:
     serverKeepsAlive = false;
     status = 0;
     contentLength = -1;
+    retryAfter = -1;
     bodyRead = 0;
     lineLength = 0;
   }
@@ -242,6 +258,10 @@ private:
       if (strncmp(line, "http/1.", 7) == 0 && lineLength > 9)
       {
         status = atoi(line + 9);
+        if (status == 429)
+        {
+          rateLimited = true;
+        }
       }
       return;
     }
@@ -253,6 +273,10 @@ private:
     {
       contentLength = atol(line + 15);
     }
+    else if (strncmp(line, "retry-after:", 12) == 0)
+    {
+      retryAfter = atol(line + 12);
+    }
     else if (strncmp(line, "connection:", 11) == 0)
     {
       serverKeepsAlive = strstr(line + 11, "keep-alive") != NULL;
@@ -261,7 +285,8 @@ private:
 
   bool responseComplete()
   {
-    if (!statusSeen || status <= 0 || !inner.connected() || !drainHeaders() || !serverKeepsAlive)
+    // Headers first, also from a closed connection: Retry-After must be seen
+    if (!statusSeen || status <= 0 || !drainHeaders() || !serverKeepsAlive || !inner.connected())
     {
       return false;
     }
@@ -280,7 +305,7 @@ private:
     uint8_t scrap[64];
     while (!done())
     {
-      if (millis() - start > DRAIN_TIMEOUT_MS || !inner.connected())
+      if (millis() - start > DRAIN_TIMEOUT_MS || (!inner.connected() && inner.available() <= 0))
       {
         return false;
       }

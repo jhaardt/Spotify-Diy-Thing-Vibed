@@ -137,10 +137,13 @@ char lastImageAttemptUrl[ALBUM_ART_URL_LENGTH] = "";
 char lastTrackUri[200];
 
 unsigned long delayBetweenRequests = 2000;        // Time between polls (2 seconds)
-unsigned long delayBetweenRequestsIdle = 2000;    // ... while the screensaver is on: short, because it is how long music
-                                                  // started elsewhere takes to wake it (polls run on core 0, so they no
-                                                  // longer stall the animation)
+unsigned long delayBetweenRequestsIdle = 5000;    // ... while paused for slowPollingAfter or the screensaver is on:
+                                                  // fewer requests (2 s around the clock got the app rate limited),
+                                                  // still short, because it is how long music started elsewhere
+                                                  // takes to wake the screensaver
+const unsigned long slowPollingAfter = 10UL * 60 * 1000; // paused and untouched this long -> delayBetweenRequestsIdle
 volatile bool slowPolling = false;                // set by the main loop, read by the polling task
+unsigned long lastPlayingOrTouchAt = 0;           // main loop only
 unsigned long delayAfterFirstError = 2000;        // Quick retry after a single failed poll
 unsigned long delayBetweenErrorRetries = 10000;   // Backoff when errors keep happening
 unsigned long delayAfterCommand = 400;            // Poll this soon after a command so the screen catches up
@@ -160,6 +163,46 @@ bool wasIdleLogged = false;
 static bool timeReached(unsigned long deadline)
 {
   return (long)(millis() - deadline) >= 0;
+}
+
+// Spotify answered 429 Too Many Requests: no API request until its Retry-After
+// has passed (polling task only). Retrying sooner, as the 10 s error backoff
+// did, only keeps the limit going: the device showed a stale paused track and
+// ignored play for hours.
+const long rateLimitDefaultSeconds = 30; // 429 without Retry-After
+const long rateLimitMaxSeconds = 86400;  // sanity cap; Spotify asked for ~2 h after a night of retries
+bool rateLimitActive = false;
+unsigned long rateLimitUntil = 0;
+volatile bool spotifyRateLimited = false; // for the main loop
+
+// After every Spotify request
+static void checkRateLimit()
+{
+  long seconds;
+  if (!spotifyNet.takeRateLimit(seconds))
+  {
+    return;
+  }
+  long waitSeconds = seconds <= 0 ? rateLimitDefaultSeconds : seconds;
+  if (waitSeconds > rateLimitMaxSeconds)
+  {
+    waitSeconds = rateLimitMaxSeconds;
+  }
+  Serial.printf("Spotify rate limit (429, Retry-After %ld s): no requests for %ld s\n", seconds, waitSeconds);
+  rateLimitUntil = millis() + (unsigned long)waitSeconds * 1000UL;
+  rateLimitActive = true;
+  spotifyRateLimited = true;
+}
+
+static bool waitingForRateLimit()
+{
+  if (rateLimitActive && timeReached(rateLimitUntil))
+  {
+    Serial.println("Spotify rate limit over");
+    rateLimitActive = false;
+    spotifyRateLimited = false;
+  }
+  return rateLimitActive;
 }
 
 bool lockSpotifyClient(TickType_t timeoutTicks = pdMS_TO_TICKS(5000))
@@ -605,7 +648,11 @@ static void listDevices(bool connected)
   PERF_SCOPE(PERF_DEVICES);
   memset(&taskDeviceList, 0, sizeof(taskDeviceList)); // zeroed: the main loop compares lists with memcmp
   taskDeviceList.status = -1;
-  if (connected && lockSpotifyClient())
+  if (waitingForRateLimit())
+  {
+    taskDeviceList.status = 429; // not asked: Spotify would only answer 429 again
+  }
+  else if (connected && lockSpotifyClient())
   {
     taskDeviceList.status = spotify.getDevices(collectDevice);
     unlockSpotifyClient();
@@ -663,6 +710,7 @@ void spotifyPollingTask(void *parameter)
       case CMD_DOWNLOAD_IMAGE:
       {
         bool ok = connected && downloadAlbumArt(command.url);
+        checkRateLimit();
         if (ok)
         {
           // Before posting: the main loop renames the file once it has the result
@@ -674,20 +722,27 @@ void spotifyPollingTask(void *parameter)
 
       case CMD_LIST_DEVICES:
         listDevices(connected);
+        checkRateLimit();
         break;
 
       default:
       {
-        bool ok = connected && executePlaybackCommand(command);
+        bool limited = waitingForRateLimit();
+        bool ok = connected && !limited && executePlaybackCommand(command);
+        checkRateLimit();
         if (!ok)
         {
-          Serial.println("Spotify playback command failed");
+          Serial.println(limited ? "Spotify playback command skipped: rate limited" : "Spotify playback command failed");
         }
         completedCommandGeneration = command.generation;
         postCommandResult(command, ok);
         // Give Spotify a moment to apply the change, then refresh. Any
         // further queued commands still run first.
         nextPollAt = millis() + delayAfterCommand;
+        if (rateLimitActive && !timeReached(rateLimitUntil))
+        {
+          nextPollAt = rateLimitUntil;
+        }
         break;
       }
       }
@@ -717,8 +772,20 @@ void spotifyPollingTask(void *parameter)
       wifiLostSince = 0;
     }
 
+    if (waitingForRateLimit())
+    {
+      nextPollAt = rateLimitUntil;
+      continue;
+    }
+
     // A single failure is usually a hiccup: retry quickly, then back off.
-    if (pollCurrentlyPlaying())
+    bool polled = pollCurrentlyPlaying();
+    checkRateLimit();
+    if (rateLimitActive)
+    {
+      nextPollAt = rateLimitUntil;
+    }
+    else if (polled)
     {
       consecutivePollErrors = 0;
       nextPollAt = millis() + (slowPolling ? delayBetweenRequestsIdle : delayBetweenRequests);
@@ -1097,6 +1164,8 @@ void updateProgressBar()
 void noteUserActivity()
 {
   screensaverIdleSince = millis();
+  lastPlayingOrTouchAt = millis();
+  slowPolling = false;
 }
 
 // After the display redrew the player screen from saved state (screensaver
@@ -1114,6 +1183,7 @@ void restorePlaybackOverlay()
 void wakeScreensaver()
 {
   screensaverIdleSince = millis();
+  lastPlayingOrTouchAt = millis();
   if (!sp_Display->isScreensaverActive())
   {
     return;
@@ -1128,9 +1198,11 @@ void updateScreensaver()
 {
   if (currentPlaybackIsPlaying)
   {
+    slowPolling = false;
     wakeScreensaver();
     return;
   }
+  slowPolling = sp_Display->isScreensaverActive() || timeReached(lastPlayingOrTouchAt + slowPollingAfter);
 
   if (sp_Display->isMenuActive() || !userSettings.screensaverEnabled)
   {
