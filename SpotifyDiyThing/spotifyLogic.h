@@ -136,11 +136,13 @@ char lastImageAttemptUrl[ALBUM_ART_URL_LENGTH] = "";
 
 char lastTrackUri[200];
 
-unsigned long delayBetweenRequests = 2000;        // Time between polls (2 seconds)
-unsigned long delayBetweenRequestsIdle = 5000;    // ... while paused for slowPollingAfter or the screensaver is on:
-                                                  // fewer requests (2 s around the clock got the app rate limited),
-                                                  // still short, because it is how long music started elsewhere
-                                                  // takes to wake the screensaver
+// Spotify rate limits the app (429, Retry-After ~2 h): 2 s polling around the
+// clock got it blocked again and again; upstream's 5 s ran for years. Taps don't
+// wait for this: a command polls delayAfterCommand later and the progress bar
+// runs on a local clock.
+unsigned long delayBetweenRequests = 5000;        // Time between polls (5 seconds)
+unsigned long delayBetweenRequestsIdle = 10000;   // ... while paused for slowPollingAfter or the screensaver is on;
+                                                  // how long music started elsewhere takes to wake the screensaver
 const unsigned long slowPollingAfter = 10UL * 60 * 1000; // paused and untouched this long -> delayBetweenRequestsIdle
 volatile bool slowPolling = false;                // set by the main loop, read by the polling task
 unsigned long lastPlayingOrTouchAt = 0;           // main loop only
