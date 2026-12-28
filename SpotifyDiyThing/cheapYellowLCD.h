@@ -353,7 +353,7 @@ public:
     }
 
     PERF_SCOPE(PERF_TRACK_TEXT);
-    tft.fillRect(0, lines[0].y, screenWidth, screenHeight - lines[0].y, UI_INK);
+    clearTextArea();
     for (int i = 0; i < NUM_LINES; i++)
     {
       drawFittedLine(i);
@@ -2068,8 +2068,9 @@ private:
   {
     const uint8_t *font;
     uint16_t color;
-    int y;
-    int height;
+    int y;        // top of a "d"; accents on capitals start up to `headroom` px higher
+    int headroom;
+    int height;   // of the line's band, which starts at y - headroom; the bands don't overlap
     String full;
     String fitted;
     int width;
@@ -2081,9 +2082,9 @@ private:
 
   static const int NUM_LINES = 3;
   TextLine lines[NUM_LINES] = {
-      {FONT_TITLE, UI_PAPER, 176, 23, "", "", 0, false, 0, SCROLL_IDLE, 0}, // track
-      {FONT_BODY, UI_PAPER, 199, 18, "", "", 0, false, 0, SCROLL_IDLE, 0},  // artist
-      {FONT_BODY, UI_MUTED, 217, 18, "", "", 0, false, 0, SCROLL_IDLE, 0},  // album
+      {FONT_TITLE, UI_PAPER, 176, 4, 24, "", "", 0, false, 0, SCROLL_IDLE, 0}, // track
+      {FONT_BODY, UI_PAPER, 199, 3, 18, "", "", 0, false, 0, SCROLL_IDLE, 0},  // artist
+      {FONT_BODY, UI_MUTED, 217, 3, 18, "", "", 0, false, 0, SCROLL_IDLE, 0},  // album
   };
   bool scrolling = false;
 
@@ -2146,9 +2147,16 @@ private:
     drawUiText(lines[i].font, lines[i].fitted, screenCenterX, lines[i].y, lines[i].color, TC_DATUM);
   }
 
+  // Clears all three lines, including accents above the title (Ä, É)
+  void clearTextArea()
+  {
+    int top = lines[0].y - lines[0].headroom;
+    tft.fillRect(0, top, screenWidth, screenHeight - top, UI_INK);
+  }
+
   void restoreLine(int i)
   {
-    tft.fillRect(0, lines[i].y, screenWidth, lines[i].height, UI_INK);
+    tft.fillRect(0, lines[i].y - lines[i].headroom, screenWidth, lines[i].height, UI_INK);
     drawFittedLine(i);
   }
 
@@ -2157,8 +2165,8 @@ private:
     TFT_eSprite &sprite = scrollSpriteFor(i);
     sprite.fillSprite(UI_INK);
     sprite.setTextColor(lines[i].color, UI_INK);
-    sprite.drawString(lines[i].full, -lines[i].offset, 0);
-    sprite.pushSprite(10, lines[i].y);
+    sprite.drawString(lines[i].full, -lines[i].offset, lines[i].headroom);
+    sprite.pushSprite(10, lines[i].y - lines[i].headroom);
   }
 
   void handleTextTap()
@@ -2210,10 +2218,12 @@ private:
   void startTextScroll()
   {
     scrolling = true;
+    clearTextArea(); // the frames only cover their own band, not the odd deep cedilla below it
     for (int i = 0; i < NUM_LINES; i++)
     {
       if (!lines[i].overflows || !prepareScrollSprite(i))
       {
+        drawFittedLine(i);
         continue;
       }
 
